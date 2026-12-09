@@ -1,0 +1,206 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --bg-cream: #fff9f2;
+  --bg-card: #ffffff;
+  --bg-soft: #fdf0e4;
+  --text-main: #3a2418;
+  --text-muted: #765442;
+  --border-warm: #ebd5c3;
+  --caramel: #9c5a32;
+  --caramel-dark: #753f1f;
+  --pink-pastel: #f28ba8;
+  --pink-dark: #d16484;
+  --gold: #eab038;
+  --gold-dark: #c48814;
+}
+
+.dark {
+  --bg-cream: #1c1411;
+  --bg-card: #281d18;
+  --bg-soft: #33251f;
+  --text-main: #fdf5ec;
+  --text-muted: #d4b8a6;
+  --border-warm: #4a352b;
+  --caramel: #d98c5f;
+  --caramel-dark: #a9633c;
+  --pink-pastel: #f49bb4;
+  --pink-dark: #c86d88;
+  --gold: #f5c358;
+  --gold-dark: #c28d22;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  background-color: var(--bg-cream);
+  color: var(--text-main);
+  font-family: var(--font-be-vietnam), var(--font-nunito), system-ui, -apple-system, sans-serif;
+  transition: background-color 0.25s ease, color 0.25s ease;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Warm card surface */
+.thamie-card {
+  background-color: var(--bg-card);
+  border: 2px solid var(--border-warm);
+  border-radius: 1.5rem;
+  box-shadow: 0 4px 0 rgba(124, 77, 50, 0.1);
+}
+
+.dark .thamie-card {
+  box-shadow: 0 4px 0 rgba(0, 0, 0, 0.35);
+}
+
+/* Duolingo-style tactile 3D gamification buttons */
+.btn-3d {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  font-weight: 800;
+  border-radius: 1rem;
+  transition: transform 0.1s ease, box-shadow 0.1s ease, filter 0.15s ease;
+  cursor: pointer;
+  user-select: none;
+}
+
+.btn-3d:active:not(:disabled) {
+  transform: translateY(3px);
+}
+
+.btn-3d:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.btn-3d-caramel {
+  background: linear-gradient(180deg, #b56c3f 0%, #9c5a32 100%);
+  color: #ffffff;
+  border: 2px solid #753f1f;
+  box-shadow: 0 4px 0 #753f1f;
+}
+.btn-3d-caramel:hover:not(:disabled) {
+  filter: brightness(1.06);
+}
+.btn-3d-caramel:active:not(:disabled) {
+  box-shadow: 0 1px 0 #753f1f;
+}
+
+.btn-3d-gold {
+  background: linear-gradient(180deg, #f8ca59 0%, #e5a528 100%);
+  color: #3a2418;
+  border: 2px solid #b87c0e;
+  box-shadow: 0 4px 0 #b87c0e;
+}
+.btn-3d-gold:hover:not(:disabled) {
+  filter: brightness(1.05);
+}
+.btn-3d-gold:active:not(:disabled) {
+  box-shadow: 0 1px 0 #b87c0e;
+}
+
+.btn-3d-pink {
+  background: linear-gradient(180deg, #f7a4bc 0%, #ea7d9e 100%);
+  color: #3a1824;
+  border: 2px solid #c65377;
+  box-shadow: 0 4px 0 #c65377;
+}
+.btn-3d-pink:hover:not(:disabled) {
+  filter: brightness(1.05);
+}
+.btn-3d-pink:active:not(:disabled) {
+  box-shadow: 0 1px 0 #c65377;
+}
+
+.btn-3d-emerald {
+  background: linear-gradient(180deg, #34d399 0%, #10b981 100%);
+  color: #062e22;
+  border: 2px solid #047857;
+  box-shadow: 0 4px 0 #047857;
+}
+.btn-3d-emerald:hover:not(:disabled) {
+  filter: brightness(1.05);
+}
+.btn-3d-emerald:active:not(:disabled) {
+  box-shadow: 0 1px 0 #047857;
+}
+
+.btn-3d-soft {
+  background-color: var(--bg-soft);
+  color: var(--text-main);
+  border: 2px solid var(--border-warm);
+  box-shadow: 0 4px 0 var(--border-warm);
+}
+.btn-3d-soft:hover:not(:disabled) {
+  filter: brightness(0.98);
+}
+.btn-3d-soft:active:not(:disabled) {
+  box-shadow: 0 1px 0 var(--border-warm);
+}
+
+.btn-3d-danger {
+  background: linear-gradient(180deg, #fb7185 0%, #e11d48 100%);
+  color: #ffffff;
+  border: 2px solid #9f1239;
+  box-shadow: 0 4px 0 #9f1239;
+}
+.btn-3d-danger:hover:not(:disabled) {
+  filter: brightness(1.06);
+}
+.btn-3d-danger:active:not(:disabled) {
+  box-shadow: 0 1px 0 #9f1239;
+}
+
+/* Gentle lightweight ambient petals & butterflies */
+@keyframes thamie-float-down {
+  0% {
+    transform: translate3d(0, -8vh, 0) rotate(0deg);
+    opacity: 0;
+  }
+  12% {
+    opacity: 0.55;
+  }
+  50% {
+    transform: translate3d(26px, 46vh, 0) rotate(140deg);
+    opacity: 0.45;
+  }
+  88% {
+    opacity: 0.35;
+  }
+  100% {
+    transform: translate3d(-18px, 105vh, 0) rotate(280deg);
+    opacity: 0;
+  }
+}
+
+@keyframes thamie-flutter {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(12px, -10px, 0) scale(1.06);
+  }
+}
+
+.animate-thamie-petal {
+  animation-name: thamie-float-down;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+  will-change: transform, opacity;
+}
+
+.animate-thamie-flutter {
+  animation: thamie-flutter 6s ease-in-out infinite;
+  will-change: transform;
+}
+
+/* Safe area for iPhone bottom bar */
+.pb-safe {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}
