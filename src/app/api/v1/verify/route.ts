@@ -1,5 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { GoogleGenerativeAI } from "@google/generative-ai";
+import {
+  formatGeminiErrorVi,
+  resolveHybridGeminiKey,
+} from "@/lib/ai-guard";
 import { ModeratorPersona } from "@/types/discipline";
 
 export interface VerifyApiResponse {
@@ -59,6 +63,7 @@ export async function POST(request: NextRequest) {
   let antiCheatChallenge: string | null = null;
   let persona: ModeratorPersona = "GENTLE_THAMIE";
   let hasImage = false;
+  let usedKey: string | null = null;
 
   try {
     const body = await request.json();
@@ -110,15 +115,24 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const activeApiKey = process.env.GEMINI_API_KEY?.trim() || clientApiKey;
+    const keyDecision = resolveHybridGeminiKey({
+      clientApiKey,
+      userEmail: body?.userEmail,
+      userId: body?.userId,
+      userPlan: body?.userPlan,
+      dailyAiLimit: body?.dailyAiLimit,
+    });
 
-    if (!activeApiKey || activeApiKey === "your_gemini_api_key_here") {
-      return NextResponse.json(
-        buildFallbackVerify(taskTitle, antiCheatChallenge, persona, hasImage)
-      );
+    if (!keyDecision.allowed || !keyDecision.apiKey) {
+      const fb = buildFallbackVerify(taskTitle, antiCheatChallenge, persona, hasImage);
+      return NextResponse.json({
+        ...fb,
+        feedback: keyDecision.warningMessage || fb.feedback,
+      });
     }
 
-    const genAI = new GoogleGenerativeAI(activeApiKey);
+    usedKey = keyDecision.apiKey;
+    const genAI = new GoogleGenerativeAI(usedKey);
     const model = genAI.getGenerativeModel({
       model: "gemini-2.5-flash",
       generationConfig: {
@@ -189,9 +203,11 @@ BẮT BUỘC trả về JSON hợp lệ đúng định dạng:
     };
 
     return NextResponse.json(payload);
-  } catch {
-    return NextResponse.json(
-      buildFallbackVerify(taskTitle, antiCheatChallenge, persona, hasImage)
-    );
+  } catch (err) {
+    const fb = buildFallbackVerify(taskTitle, antiCheatChallenge, persona, hasImage);
+    return NextResponse.json({
+      ...fb,
+      feedback: formatGeminiErrorVi(err, usedKey),
+    });
   }
 }

@@ -11,8 +11,10 @@ import {
   type User,
 } from "firebase/auth";
 import {
+  collection,
   doc,
   getDoc,
+  getDocs,
   getFirestore,
   setDoc,
   type Firestore,
@@ -26,6 +28,7 @@ import type {
   UnlockStrategy,
   VaultAppItem,
 } from "@/types/discipline";
+import { isAdminEmail } from "@/lib/admin";
 
 const firebaseConfig = {
   apiKey: process.env.NEXT_PUBLIC_FIREBASE_API_KEY?.trim() || "",
@@ -88,7 +91,25 @@ export interface CloudUserVaultData {
   commitments: Commitment[];
   reports: ReportSubmission[];
   emergencyLogs: EmergencyLog[];
+  plan?: "free" | "pro";
+  tier?: "free" | "pro";
+  role?: "admin" | "user";
+  dailyAiLimit?: number;
+  aiUsageCount?: number;
+  streakDays?: number;
   updatedAt: string;
+}
+
+export interface SystemBroadcastConfig {
+  enabled: boolean;
+  bannerEnabled?: boolean;
+  message: string;
+  bannerText?: string;
+  tone: "info" | "celebrate" | "warning";
+  freeDailyAiLimit?: number;
+  proDailyAiLimit?: number;
+  updatedAt?: string;
+  updatedBy?: string;
 }
 
 export async function signInWithGooglePopup(): Promise<User> {
@@ -141,6 +162,68 @@ export async function signOutFirebase(): Promise<void> {
   await signOut(services.auth);
 }
 
+/**
+ * Auto-Bootstrap Firestore cho Admin (`thamgiaovien2k4@gmail.com`):
+ * Ngay lần đầu Admin đăng nhập, tự kiểm tra và khởi tạo `system_config/global`
+ * cùng `role: "admin"`, `tier: "pro"` cho chính tài khoản đó nếu chưa tồn tại.
+ */
+export async function autoBootstrapAdminFirestore(user: User): Promise<void> {
+  if (!isAdminEmail(user.email)) return;
+  const services = getFirebaseServices();
+  if (!services) return;
+
+  try {
+    const now = new Date().toISOString();
+
+    // 1. Khởi tạo `system_config/global` nếu chưa tồn tại
+    const configRef = doc(services.db, "system_config", "global");
+    const configSnap = await getDoc(configRef);
+    if (!configSnap.exists()) {
+      await setDoc(
+        configRef,
+        {
+          bannerEnabled: false,
+          bannerText: "",
+          enabled: false,
+          message: "",
+          tone: "info",
+          freeDailyAiLimit: 5,
+          proDailyAiLimit: 100,
+          updatedAt: now,
+          updatedBy: user.email || "thamgiaovien2k4@gmail.com",
+        },
+        { merge: true }
+      );
+    }
+
+    // 2. Đảm bảo tài khoản Admin có `role: "admin"` và `tier: "pro"` trong `users/{uid}`
+    const userRef = doc(services.db, "users", user.uid);
+    const userSnap = await getDoc(userRef);
+    const existing = userSnap.exists()
+      ? (userSnap.data() as Partial<CloudUserVaultData>)
+      : null;
+
+    if (!existing || existing.role !== "admin" || existing.tier !== "pro") {
+      await setDoc(
+        userRef,
+        {
+          uid: user.uid,
+          email: user.email || null,
+          displayName: user.displayName || "Admin Thamie",
+          role: "admin",
+          tier: "pro",
+          plan: "pro",
+          dailyAiLimit: 999,
+          updatedAt: now,
+        },
+        { merge: true }
+      );
+    }
+  } catch {
+    // Gracefully ignore if Firestore rules or network are not ready yet
+  }
+}
+
 export function subscribeAuthState(
   callback: (user: User | null) => void
 ): () => void {
@@ -149,7 +232,12 @@ export function subscribeAuthState(
     callback(null);
     return () => {};
   }
-  return onAuthStateChanged(services.auth, callback);
+  return onAuthStateChanged(services.auth, (user) => {
+    if (user && isAdminEmail(user.email)) {
+      autoBootstrapAdminFirestore(user).catch(() => {});
+    }
+    callback(user);
+  });
 }
 
 export async function loadUserVaultFromCloud(
@@ -210,6 +298,101 @@ export async function saveUserVaultToCloud(
   } catch {
     // Gracefully ignore Firestore rules/network errors without crashing the app
   }
+}
+
+/**
+ * Admin: Đọc danh sách toàn bộ người dùng từ collection `users` trên Firestore.
+ */
+export async function fetchAllUsersForAdmin(): Promise<CloudUserVaultData[]> {
+  const services = getFirebaseServices();
+  if (!services) return [];
+  const snap = await getDocs(collection(services.db, "users"));
+  return snap.docs.map((d) => ({
+    ...(d.data() as CloudUserVaultData),
+    uid: d.id,
+  }));
+}
+
+/**
+ * Admin: Cập nhật gói Free/Pro hoặc giới hạn lượt gọi AI mỗi ngày cho 1 user.
+ */
+export async function updateUserAdminSettings(
+  uid: string,
+  patch: { plan?: "free" | "pro"; dailyAiLimit?: number }
+): Promise<void> {
+  const services = getFirebaseServices();
+  if (!services) return;
+  await setDoc(
+    doc(services.db, "users", uid),
+    {
+      ...patch,
+      updatedAt: new Date().toISOString(),
+    },
+    { merge: true }
+  );
+}
+
+/**
+ * Đọc Thông báo Hệ thống (System Broadcast Banner) tại `system_config/global`.
+ */
+export async function loadSystemBroadcast(): Promise<SystemBroadcastConfig | null> {
+  const services = getFirebaseServices();
+  if (!services) return null;
+  try {
+    const snap = await getDoc(doc(services.db, "system_config", "global"));
+    if (!snap.exists()) return null;
+    const data = snap.data() as Partial<SystemBroadcastConfig>;
+    return {
+      enabled: Boolean(data.enabled ?? data.bannerEnabled),
+      bannerEnabled: Boolean(data.bannerEnabled ?? data.enabled),
+      message:
+        typeof data.message === "string"
+          ? data.message
+          : typeof data.bannerText === "string"
+          ? data.bannerText
+          : "",
+      bannerText:
+        typeof data.bannerText === "string"
+          ? data.bannerText
+          : typeof data.message === "string"
+          ? data.message
+          : "",
+      tone:
+        data.tone === "celebrate" || data.tone === "warning"
+          ? data.tone
+          : "info",
+      freeDailyAiLimit:
+        typeof data.freeDailyAiLimit === "number" ? data.freeDailyAiLimit : 5,
+      proDailyAiLimit:
+        typeof data.proDailyAiLimit === "number" ? data.proDailyAiLimit : 100,
+      updatedAt: data.updatedAt,
+      updatedBy: data.updatedBy,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Admin: Lưu Thông báo Hệ thống vào `system_config/global`.
+ */
+export async function saveSystemBroadcast(
+  config: SystemBroadcastConfig
+): Promise<void> {
+  const services = getFirebaseServices();
+  if (!services) {
+    throw new Error("Chưa cấu hình Firebase trong .env.local.");
+  }
+  await setDoc(
+    doc(services.db, "system_config", "global"),
+    {
+      ...config,
+      bannerEnabled: config.enabled,
+      bannerText: config.message,
+      updatedAt: new Date().toISOString(),
+    },
+    { merge: true }
+  );
 }
 
 /**

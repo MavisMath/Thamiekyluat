@@ -1,0 +1,35 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return request.auth != null &&
+        request.auth.token.email == 'thamgiaovien2k4@gmail.com';
+    }
+
+    // Mỗi user chỉ được đọc/ghi document của chính mình; Admin được đọc/ghi toàn bộ
+    match /users/{uid} {
+      allow read, write: if isAdmin() || (isSignedIn() && request.auth.uid == uid);
+    }
+
+    // Tra cứu trạng thái theo syncToken cho API Bridge (/api/v1/status, /api/v1/health-sync)
+    match /sync_tokens/{token} {
+      allow read: if true;
+      allow write: if isAdmin() ||
+        (isSignedIn() && (
+          (resource != null && resource.data.uid == request.auth.uid) ||
+          request.resource.data.uid == request.auth.uid
+        ));
+    }
+
+    // Thông báo hệ thống & cấu hình toàn cục: mọi người đọc được, chỉ Admin được ghi
+    match /system_config/{docId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+  }
+}

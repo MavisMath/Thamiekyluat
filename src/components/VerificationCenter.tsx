@@ -30,7 +30,10 @@ import type {
 interface VerificationCenterProps {
   commitments: Commitment[];
   selectedTaskId: string | null;
+  preferredSubTab?: "quick" | "live-coach";
   geminiApiKey: string;
+  userEmail?: string | null;
+  userId?: string | null;
   persona: ModeratorPersona;
   operationMode: OperationMode;
   onSelectTask: (id: string) => void;
@@ -49,14 +52,21 @@ interface VerificationCenterProps {
 export function VerificationCenter({
   commitments,
   selectedTaskId,
+  preferredSubTab = "quick",
   geminiApiKey,
+  userEmail,
+  userId,
   persona,
   operationMode,
   onSelectTask,
   onOpenSetupTab,
   onVerificationResult,
 }: VerificationCenterProps) {
-  const [verifyTab, setVerifyTab] = useState<"quick" | "live-coach">("quick");
+  const [verifyTab, setVerifyTab] = useState<"quick" | "live-coach">(preferredSubTab);
+
+  useEffect(() => {
+    setVerifyTab(preferredSubTab);
+  }, [preferredSubTab, selectedTaskId]);
   const pendingTasks = commitments.filter((c) => c.status !== "COMPLETED");
   const activeTask =
     commitments.find((c) => c.id === selectedTaskId) ||
@@ -220,6 +230,8 @@ export function VerificationCenter({
           verifierType: activeTask.verifierType,
           persona,
           apiKey: geminiApiKey || undefined,
+          userEmail: userEmail || undefined,
+          userId: userId || undefined,
         }),
       });
       const data: VerifyApiResponse = await res.json();
@@ -265,6 +277,8 @@ export function VerificationCenter({
           topic: studyNotes.trim() || activeTask.title,
           taskTitle: activeTask.title,
           apiKey: geminiApiKey || undefined,
+          userEmail: userEmail || undefined,
+          userId: userId || undefined,
         }),
       });
       const data: GenerateQuizResponse = await res.json();
@@ -471,6 +485,8 @@ export function VerificationCenter({
           <LiveCoachRoom
             activeTask={activeTask}
             geminiApiKey={geminiApiKey}
+            userEmail={userEmail}
+            userId={userId}
             persona={persona}
             operationMode={operationMode}
             onSwitchToQuickProof={() => {

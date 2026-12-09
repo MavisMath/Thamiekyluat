@@ -3,33 +3,25 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 :root {
-  --bg-cream: #fff9f2;
-  --bg-card: #ffffff;
-  --bg-soft: #fdf0e4;
-  --text-main: #3a2418;
-  --text-muted: #765442;
-  --border-warm: #ebd5c3;
-  --caramel: #9c5a32;
-  --caramel-dark: #753f1f;
-  --pink-pastel: #f28ba8;
-  --pink-dark: #d16484;
-  --gold: #eab038;
-  --gold-dark: #c48814;
+  --glass-bg: rgba(255, 252, 248, 0.74);
+  --glass-bg-strong: rgba(255, 253, 250, 0.88);
+  --glass-border: rgba(255, 255, 255, 0.72);
+  --glass-shadow: 0 10px 32px rgba(56, 44, 34, 0.08);
+  --text-main: #2d241e;
+  --text-muted: #665448;
+  --border-warm: rgba(214, 192, 174, 0.65);
+  --bg-soft: rgba(255, 255, 255, 0.62);
 }
 
 .dark {
-  --bg-cream: #1c1411;
-  --bg-card: #281d18;
-  --bg-soft: #33251f;
-  --text-main: #fdf5ec;
-  --text-muted: #d4b8a6;
-  --border-warm: #4a352b;
-  --caramel: #d98c5f;
-  --caramel-dark: #a9633c;
-  --pink-pastel: #f49bb4;
-  --pink-dark: #c86d88;
-  --gold: #f5c358;
-  --gold-dark: #c28d22;
+  --glass-bg: rgba(34, 45, 64, 0.72);
+  --glass-bg-strong: rgba(31, 41, 60, 0.88);
+  --glass-border: rgba(255, 255, 255, 0.16);
+  --glass-shadow: 0 12px 34px rgba(10, 16, 28, 0.28);
+  --text-main: #f6f4ef;
+  --text-muted: #c8cedb;
+  --border-warm: rgba(255, 255, 255, 0.16);
+  --bg-soft: rgba(255, 255, 255, 0.1);
 }
 
 html {
@@ -37,166 +29,150 @@ html {
 }
 
 body {
-  background-color: var(--bg-cream);
+  background-color: transparent;
   color: var(--text-main);
   font-family: var(--font-be-vietnam), var(--font-nunito), system-ui, -apple-system, sans-serif;
-  transition: background-color 0.25s ease, color 0.25s ease;
   -webkit-tap-highlight-color: transparent;
 }
 
-/* Warm card surface */
+/* Serene Thamie Study Glassmorphism Card */
 .thamie-card {
-  background-color: var(--bg-card);
-  border: 2px solid var(--border-warm);
+  background-color: var(--glass-bg);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1.5px solid var(--glass-border);
   border-radius: 1.5rem;
-  box-shadow: 0 4px 0 rgba(124, 77, 50, 0.1);
+  box-shadow: var(--glass-shadow);
 }
 
-.dark .thamie-card {
-  box-shadow: 0 4px 0 rgba(0, 0, 0, 0.35);
+.glass-strong {
+  background-color: var(--glass-bg-strong);
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+  border: 1.5px solid var(--glass-border);
+  box-shadow: var(--glass-shadow);
 }
 
-/* Duolingo-style tactile 3D gamification buttons */
+/* Clean tactile buttons (gentle Duolingo-inspired press, airy Thamie Study finish) */
 .btn-3d {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 0.5rem;
-  font-weight: 800;
+  gap: 0.45rem;
+  font-weight: 700;
   border-radius: 1rem;
-  transition: transform 0.1s ease, box-shadow 0.1s ease, filter 0.15s ease;
+  transition: transform 0.12s ease, filter 0.15s ease, background-color 0.15s ease;
   cursor: pointer;
   user-select: none;
 }
 
 .btn-3d:active:not(:disabled) {
-  transform: translateY(3px);
+  transform: translateY(1.5px) scale(0.99);
 }
 
 .btn-3d:disabled {
-  opacity: 0.55;
+  opacity: 0.52;
   cursor: not-allowed;
 }
 
 .btn-3d-caramel {
-  background: linear-gradient(180deg, #b56c3f 0%, #9c5a32 100%);
+  background: linear-gradient(180deg, #b5734a 0%, #985a35 100%);
   color: #ffffff;
-  border: 2px solid #753f1f;
-  box-shadow: 0 4px 0 #753f1f;
+  border: 1px solid rgba(117, 63, 31, 0.45);
+  box-shadow: 0 3px 10px rgba(152, 90, 53, 0.25);
 }
 .btn-3d-caramel:hover:not(:disabled) {
   filter: brightness(1.06);
 }
-.btn-3d-caramel:active:not(:disabled) {
-  box-shadow: 0 1px 0 #753f1f;
-}
 
 .btn-3d-gold {
-  background: linear-gradient(180deg, #f8ca59 0%, #e5a528 100%);
-  color: #3a2418;
-  border: 2px solid #b87c0e;
-  box-shadow: 0 4px 0 #b87c0e;
+  background: linear-gradient(180deg, #f8cf68 0%, #e7ae34 100%);
+  color: #362315;
+  border: 1px solid rgba(196, 136, 20, 0.4);
+  box-shadow: 0 3px 10px rgba(231, 174, 52, 0.25);
 }
 .btn-3d-gold:hover:not(:disabled) {
-  filter: brightness(1.05);
-}
-.btn-3d-gold:active:not(:disabled) {
-  box-shadow: 0 1px 0 #b87c0e;
+  filter: brightness(1.04);
 }
 
 .btn-3d-pink {
-  background: linear-gradient(180deg, #f7a4bc 0%, #ea7d9e 100%);
-  color: #3a1824;
-  border: 2px solid #c65377;
-  box-shadow: 0 4px 0 #c65377;
+  background: linear-gradient(180deg, #f7adc2 0%, #e982a2 100%);
+  color: #3b1725;
+  border: 1px solid rgba(198, 83, 119, 0.35);
+  box-shadow: 0 3px 10px rgba(233, 130, 162, 0.24);
 }
 .btn-3d-pink:hover:not(:disabled) {
-  filter: brightness(1.05);
-}
-.btn-3d-pink:active:not(:disabled) {
-  box-shadow: 0 1px 0 #c65377;
+  filter: brightness(1.04);
 }
 
 .btn-3d-emerald {
-  background: linear-gradient(180deg, #34d399 0%, #10b981 100%);
-  color: #062e22;
-  border: 2px solid #047857;
-  box-shadow: 0 4px 0 #047857;
+  background: linear-gradient(180deg, #43d39e 0%, #1ea978 100%);
+  color: #ffffff;
+  border: 1px solid rgba(4, 120, 87, 0.35);
+  box-shadow: 0 3px 10px rgba(30, 169, 120, 0.24);
 }
 .btn-3d-emerald:hover:not(:disabled) {
   filter: brightness(1.05);
-}
-.btn-3d-emerald:active:not(:disabled) {
-  box-shadow: 0 1px 0 #047857;
 }
 
 .btn-3d-soft {
   background-color: var(--bg-soft);
   color: var(--text-main);
-  border: 2px solid var(--border-warm);
-  box-shadow: 0 4px 0 var(--border-warm);
+  border: 1.5px solid var(--glass-border);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
 }
 .btn-3d-soft:hover:not(:disabled) {
-  filter: brightness(0.98);
-}
-.btn-3d-soft:active:not(:disabled) {
-  box-shadow: 0 1px 0 var(--border-warm);
+  filter: brightness(1.04);
 }
 
 .btn-3d-danger {
   background: linear-gradient(180deg, #fb7185 0%, #e11d48 100%);
   color: #ffffff;
-  border: 2px solid #9f1239;
-  box-shadow: 0 4px 0 #9f1239;
+  border: 1px solid rgba(159, 18, 57, 0.4);
+  box-shadow: 0 3px 10px rgba(225, 29, 72, 0.24);
 }
 .btn-3d-danger:hover:not(:disabled) {
   filter: brightness(1.06);
 }
-.btn-3d-danger:active:not(:disabled) {
-  box-shadow: 0 1px 0 #9f1239;
-}
 
-/* Gentle lightweight ambient petals & butterflies */
-@keyframes thamie-float-down {
+/* Ultra-gentle floating motes / fireflies / petals (no dizziness, GPU only) */
+@keyframes thamie-drift-up {
   0% {
-    transform: translate3d(0, -8vh, 0) rotate(0deg);
+    transform: translate3d(0, 12vh, 0);
     opacity: 0;
   }
-  12% {
-    opacity: 0.55;
+  18% {
+    opacity: 0.6;
   }
-  50% {
-    transform: translate3d(26px, 46vh, 0) rotate(140deg);
+  82% {
     opacity: 0.45;
   }
-  88% {
-    opacity: 0.35;
-  }
   100% {
-    transform: translate3d(-18px, 105vh, 0) rotate(280deg);
+    transform: translate3d(18px, -85vh, 0);
     opacity: 0;
   }
 }
 
-@keyframes thamie-flutter {
+@keyframes thamie-butterfly-bob {
   0%,
   100% {
-    transform: translate3d(0, 0, 0) scale(1);
+    transform: translate3d(0, 0, 0);
   }
   50% {
-    transform: translate3d(12px, -10px, 0) scale(1.06);
+    transform: translate3d(0, -5px, 0);
   }
 }
 
-.animate-thamie-petal {
-  animation-name: thamie-float-down;
-  animation-timing-function: linear;
+.animate-thamie-mote {
+  animation-name: thamie-drift-up;
+  animation-timing-function: ease-in-out;
   animation-iteration-count: infinite;
   will-change: transform, opacity;
 }
 
-.animate-thamie-flutter {
-  animation: thamie-flutter 6s ease-in-out infinite;
+.animate-thamie-butterfly {
+  animation: thamie-butterfly-bob 3.6s ease-in-out infinite;
   will-change: transform;
 }
 

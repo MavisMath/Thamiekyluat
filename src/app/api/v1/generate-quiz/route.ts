@@ -1,5 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { GoogleGenerativeAI } from "@google/generative-ai";
+import {
+  formatGeminiErrorVi,
+  resolveHybridGeminiKey,
+} from "@/lib/ai-guard";
 
 export interface QuizQuestionItem {
   question: string;
@@ -11,6 +15,7 @@ export interface QuizQuestionItem {
 export interface GenerateQuizResponse {
   questions: QuizQuestionItem[];
   source: "gemini" | "smart-fallback";
+  notice?: string;
 }
 
 function buildFallbackQuiz(topic: string): GenerateQuizResponse {
@@ -54,6 +59,7 @@ function buildFallbackQuiz(topic: string): GenerateQuizResponse {
 
 export async function POST(request: NextRequest) {
   let topic = "";
+  let usedKey: string | null = null;
   try {
     const body = await request.json();
     topic = typeof body?.topic === "string" ? body.topic.trim() : "";
@@ -63,13 +69,24 @@ export async function POST(request: NextRequest) {
       typeof body?.apiKey === "string" ? body.apiKey.trim() : "";
 
     const combinedTopic = topic || taskTitle || "Kỹ năng tự học hiệu quả";
-    const activeApiKey = process.env.GEMINI_API_KEY?.trim() || clientApiKey;
 
-    if (!activeApiKey || activeApiKey === "your_gemini_api_key_here") {
-      return NextResponse.json(buildFallbackQuiz(combinedTopic));
+    const keyDecision = resolveHybridGeminiKey({
+      clientApiKey,
+      userEmail: body?.userEmail,
+      userId: body?.userId,
+      userPlan: body?.userPlan,
+      dailyAiLimit: body?.dailyAiLimit,
+    });
+
+    if (!keyDecision.allowed || !keyDecision.apiKey) {
+      return NextResponse.json({
+        ...buildFallbackQuiz(combinedTopic),
+        notice: keyDecision.warningMessage,
+      });
     }
 
-    const genAI = new GoogleGenerativeAI(activeApiKey);
+    usedKey = keyDecision.apiKey;
+    const genAI = new GoogleGenerativeAI(usedKey);
     const model = genAI.getGenerativeModel({
       model: "gemini-2.5-flash",
       generationConfig: {
@@ -115,7 +132,10 @@ BẮT BUỘC trả về JSON hợp lệ:
     }
 
     return NextResponse.json(buildFallbackQuiz(combinedTopic));
-  } catch {
-    return NextResponse.json(buildFallbackQuiz(topic));
+  } catch (err) {
+    return NextResponse.json({
+      ...buildFallbackQuiz(topic),
+      notice: formatGeminiErrorVi(err, usedKey),
+    });
   }
 }

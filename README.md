@@ -10,31 +10,21 @@ Thay vì một to-do list thông thường dễ bỏ qua, ứng dụng **tịch 
 
 ## ✨ Tính năng nổi bật
 
+- **🌤️ Giao diện Glassmorphism tối giản (phong cách Thamie Study):**
+  - Nền đồng cỏ & bầu trời tĩnh camera 5 khung giờ (`dawn`, `noon`, `sunset`, `twilight`, `night`) tự động theo giờ địa phương, không parallax gây chóng mặt.
+  - Âm thanh Web Audio API kiểu Duolingo, Bé Bướm Trợ Lý SVG (ẩn/hiện được) và hạt sáng/đom đóm tối ưu mượt trên iPhone Safari.
+- **🤖 AI Discipline Agent chủ động & Cơ chế Hybrid 3 lớp:**
+  - Thanh **Giám thị Agent** 1 dòng ngay đầu Két Sắt tự đọc nhiệm vụ còn nợ và đề xuất đúng bước tiếp theo (mở thẳng Camera / Quiz / Phòng Live hoặc cảnh báo gần hết giờ giải trí).
+  - Hỗ trợ Hybrid 3 lớp: ưu tiên BYOK key cá nhân → Server `GEMINI_API_KEY` kèm giới hạn lượt Free/Pro (Admin `thamgiaovien2k4@gmail.com` không giới hạn) → báo lỗi tiếng Việt rõ ràng khi thiếu key hoặc lỗi 429.
 - **🔒 Két Sắt Kỷ Luật (The Vault) & Ngân hàng Thời gian:**
-  - Chọn/thêm danh sách app & web giải trí bị khóa.
-  - 2 luật mở khóa linh hoạt: **Hoàn thành 100% mới mở (`ALL_OR_NOTHING`)** hoặc **Ngân hàng Thời gian (`TIME_BANK`)**.
-  - Bộ đếm ngược thời gian giải trí thực tế (`mm:ss`), hết giờ tự động khóa lại.
-  - **Mở khẩn cấp 3 phút (`Emergency Unlock`):** Bắt nhập lý do, ghi lịch sử vi phạm và tự trừ 10 phút thưởng (hoặc cộng nợ sang hôm sau).
-- **🤖 Người Kiểm Duyệt AI (Gemini 2.5 Flash):**
-  - Nhập mục tiêu tự do bằng tiếng Việt → `POST /api/v1/generate-rule` tự phân loại nhiệm vụ và sinh **Thử thách chống gian lận ngẫu nhiên** (mã 4 số viết tay, ký hiệu tay, ảnh màn hình).
-  - 3 giọng điệu Giám thị AI xuyên suốt: *Mavis Nghiêm Khắc*, *Huấn Luyện Viên Hài Hước*, và *Thamie Nhẹ Nhàng Động Viên*.
-  - `POST /api/v1/verify` (Gemini Vision): Chấm ảnh bài tập giấy thang 10, ảnh bữa ăn, ảnh app thể thao và kiểm tra chống gian lận.
-  - `POST /api/v1/generate-quiz`: Sinh nhanh 3 câu hỏi trắc nghiệm hiểu bài (đạt ≥ 2/3).
+  - Chọn/thêm danh sách app & web giải trí bị khóa, 2 luật mở khóa (`ALL_OR_NOTHING` / `TIME_BANK`), đồng hồ đếm ngược tự khóa lại khi hết giờ & **Mở khẩn cấp 3 phút (`-10p`)**.
 - **🎥 Phòng Tập & Học Live cùng Giám Thị AI (Live AI Coach):**
-  - Gương Camera Live (xoay cam trước/sau, soi gương, hộp phụ đề lớn đứng xa 2–3m vẫn đọc rõ).
-  - Soi ngầm 2 khung hình chuyển động cách nhau 1.5s (`POST /api/v1/live-coach`), đọc to sửa tư thế tiếng Việt qua Web Speech API.
-  - **Luật Kỷ Luật Thép:** Tự tạm dừng đồng hồ & nháy viền đỏ khi phát hiện rời khung hình / xao nhãng.
-  - **Share Màn Hình Học Tập** trên máy tính (`getDisplayMedia`) và tùy chọn **Gemini Live Realtime (Beta)**.
+  - Gương Camera Live soi 2 khung hình chuyển động (`POST /api/v1/live-coach`), đọc to sửa tư thế tiếng Việt qua Web Speech API, tự tạm dừng đồng hồ khi phát hiện rời khung hình, kèm **Share Màn Hình Học Tập** trên máy tính.
 - **📱 API Bridge Khóa App thực tế (iPhone Shortcuts & Windows):**
-  - `GET /api/v1/status?token=...`, `POST /api/v1/health-sync`, `POST /api/v1/emergency-unlock`.
-  - Trình hướng dẫn 1-click Copy cho Apple Shortcuts (iPhone) và tải sẵn file script **Windows PowerShell (`.ps1`)**.
-- **👨‍👩‍👧 Chế độ Giám Sát (Phụ huynh – Con cái / Accountability Buddy) & Weekly Analytics:**
-  - Bảo vệ khu vực Phụ huynh bằng **mã PIN 4 số** (mặc định `1234`).
-  - Phiếu Report có ảnh thumbnail nén nhẹ (<100KB), 3 nút nhanh: **Duyệt & Mở khóa**, **Thưởng thêm +15p**, **Yêu cầu làm lại** (kèm lời nhắn gửi ngược về màn hình con).
-  - Biểu đồ **Weekly Analytics** theo dõi chuỗi Streak 7 ngày và tổng thời gian tập trung.
-- **☁️ Firebase Authentication & Cloud Firestore:**
-  - Đăng nhập Google / Email & Mật khẩu (hoặc dùng thử ở **Chế độ Khách / Local**).
-  - Đồng bộ dữ liệu đa thiết bị realtime qua Firestore (không cần Firebase Storage).
+  - Đủ 9 API routes (`status`, `lock-status`, `health-sync`, `emergency-unlock`, `sync-state`, `generate-rule`, `generate-quiz`, `verify`, `live-coach`), 1-click Copy cho Apple Shortcuts và tải sẵn script PowerShell `.ps1` cho Windows.
+- **👨‍👩‍👧 Chế độ Giám Sát Phụ Huynh (PIN 4 số) & Bảng Quản Trị `/admin`:**
+  - Phiếu Report nén ảnh thumbnail (<100KB) lưu thẳng Firestore miễn phí, biểu đồ Weekly Analytics Streak 7 ngày.
+  - Trang `/admin` bảo vệ riêng cho `thamgiaovien2k4@gmail.com` (quản lý user Free/Pro, giới hạn AI/ngày, System Broadcast Banner) kèm Auto-Bootstrap Firestore & `firestore.rules`.
 
 ---
 

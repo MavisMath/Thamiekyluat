@@ -1,6 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { GoogleGenerativeAI } from "@google/generative-ai";
 import {
+  formatGeminiErrorVi,
+  resolveHybridGeminiKey,
+} from "@/lib/ai-guard";
+import {
   GeneratedRuleResponse,
   ModeratorPersona,
   TaskCategory,
@@ -152,6 +156,7 @@ export async function POST(request: NextRequest) {
   let title = "";
   let rewardMinutes = 25;
   let persona: ModeratorPersona = "GENTLE_THAMIE";
+  let usedKey: string | null = null;
 
   try {
     const body = await request.json();
@@ -174,15 +179,27 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const activeApiKey = process.env.GEMINI_API_KEY?.trim() || clientApiKey;
+    const keyDecision = resolveHybridGeminiKey({
+      clientApiKey,
+      userEmail: body?.userEmail,
+      userId: body?.userId,
+      userPlan: body?.userPlan,
+      dailyAiLimit: body?.dailyAiLimit,
+    });
 
-    if (!activeApiKey || activeApiKey === "your_gemini_api_key_here") {
+    if (!keyDecision.allowed || !keyDecision.apiKey) {
+      const fb = buildSmartFallbackRule(title, rewardMinutes, persona);
       return NextResponse.json(
-        buildSmartFallbackRule(title, rewardMinutes, persona)
+        {
+          ...fb,
+          ai_note: keyDecision.warningMessage || fb.ai_note,
+        },
+        { status: keyDecision.errorStatus === 429 ? 200 : 200 }
       );
     }
 
-    const genAI = new GoogleGenerativeAI(activeApiKey);
+    usedKey = keyDecision.apiKey;
+    const genAI = new GoogleGenerativeAI(usedKey);
     const model = genAI.getGenerativeModel({
       model: "gemini-2.5-flash",
       generationConfig: {
@@ -254,15 +271,17 @@ Hãy phân tích mục tiêu và BẮT BUỘC trả về JSON hợp lệ theo đ
     };
 
     return NextResponse.json(responsePayload);
-  } catch {
+  } catch (err) {
     if (!title) {
       return NextResponse.json(
         { error: "Không thể tạo luật kiểm duyệt lúc này." },
         { status: 500 }
       );
     }
-    return NextResponse.json(
-      buildSmartFallbackRule(title, rewardMinutes, persona)
-    );
+    const fb = buildSmartFallbackRule(title, rewardMinutes, persona);
+    return NextResponse.json({
+      ...fb,
+      ai_note: `${formatGeminiErrorVi(err, usedKey)} (Đã tạo luật dự phòng cho "${title}").`,
+    });
   }
 }

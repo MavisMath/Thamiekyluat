@@ -4,15 +4,22 @@ import React, { useEffect, useMemo, useState } from "react";
 import {
   Camera,
   Lock,
-  Moon,
+  Megaphone,
   PartyPopper,
   Settings,
   Sparkles,
-  Sun,
   Users,
+  Volume2,
+  VolumeX,
   X,
 } from "lucide-react";
+import type { User } from "firebase/auth";
 import { ThamieLogo } from "@/components/ThamieLogo";
+import {
+  detectTimeOfDay,
+  MeadowBackdrop,
+  type SkyTimeOfDay,
+} from "@/components/MeadowBackdrop";
 import { MascotGuide } from "@/components/MascotGuide";
 import { AmbientEffects } from "@/components/AmbientEffects";
 import { AuthMenu } from "@/components/AuthMenu";
@@ -30,17 +37,16 @@ import {
   INITIAL_VAULT_APPS,
   PERSONA_META,
 } from "@/lib/mock-data";
-import {
-  CLIENT_STORAGE_KEYS,
-  clientStorage,
-} from "@/lib/client-storage";
+import { CLIENT_STORAGE_KEYS, clientStorage } from "@/lib/client-storage";
 import {
   compressProofImageThumbnail,
+  loadSystemBroadcast,
   loadUserVaultFromCloud,
   saveUserVaultToCloud,
   subscribeAuthState,
+  type SystemBroadcastConfig,
 } from "@/lib/firebase";
-import type { User } from "firebase/auth";
+import { thamieSound } from "@/lib/sound";
 import {
   ApprovalMode,
   AppTab,
@@ -60,25 +66,18 @@ import {
 const NAV_ITEMS: {
   id: AppTab;
   label: string;
-  shortLabel: string;
   icon: React.ComponentType<{ className?: string }>;
 }[] = [
-  { id: "vault", label: "Két Sắt Hôm Nay", shortLabel: "Két Sắt", icon: Lock },
-  { id: "verify", label: "Khu Kiểm Duyệt", shortLabel: "Kiểm Duyệt", icon: Camera },
-  { id: "supervisor", label: "Giám Sát & Phụ Huynh", shortLabel: "Giám Sát", icon: Users },
-  { id: "setup", label: "Cài đặt Khóa App", shortLabel: "Khóa App", icon: Settings },
+  { id: "vault", label: "Két Sắt", icon: Lock },
+  { id: "verify", label: "Kiểm Duyệt", icon: Camera },
+  { id: "supervisor", label: "Giám Sát", icon: Users },
+  { id: "setup", label: "Khóa App", icon: Settings },
 ];
 
-const STORAGE_KEYS = {
-  commitments: "thamie_commitments_v2",
-  vaultApps: "thamie_vault_apps_v2",
-  strategy: "thamie_unlock_strategy_v2",
-  persona: "thamie_ai_persona_v2",
-  timeBank: "thamie_time_bank_v2",
-  debtMinutes: "thamie_debt_minutes_v3",
-  emergencyLogs: "thamie_emergency_logs_v3",
-  operationMode: "thamie_operation_mode_v5",
-  parentPin: "thamie_parent_pin_v5",
+const EXTRA_KEYS = {
+  sound: "thamie_sound_v6",
+  mascot: "thamie_mascot_v6",
+  sky: "thamie_sky_v6",
 };
 
 function mapVerifierToCategory(verifierType: VerifierType): TaskCategory {
@@ -90,10 +89,18 @@ function mapVerifierToCategory(verifierType: VerifierType): TaskCategory {
 
 export default function HomePage() {
   const [activeTab, setActiveTab] = useState<AppTab>("vault");
-  const [darkMode, setDarkMode] = useState(false);
-  const [effectsEnabled, setEffectsEnabled] = useState(true);
   const [hydrated, setHydrated] = useState(false);
 
+  // Serene 5-time-of-day sky (defaults to "noon" on SSR to guarantee 0 hydration mismatch)
+  const [skyPreference, setSkyPreference] = useState<SkyTimeOfDay | "auto">("auto");
+  const [autoSky, setAutoSky] = useState<SkyTimeOfDay>("noon");
+
+  // Lightweight toggles
+  const [effectsEnabled, setEffectsEnabled] = useState(true);
+  const [soundEnabled, setSoundEnabled] = useState(true);
+  const [mascotVisible, setMascotVisible] = useState(true);
+
+  // Core Vault & Commitment State
   const [commitments, setCommitments] = useState<Commitment[]>(INITIAL_COMMITMENTS);
   const [vaultApps, setVaultApps] = useState<VaultAppItem[]>(INITIAL_VAULT_APPS);
   const [reports, setReports] = useState<ReportSubmission[]>(INITIAL_REPORTS);
@@ -105,17 +112,16 @@ export default function HomePage() {
   const [operationMode, setOperationMode] = useState<OperationMode>("SUPERVISOR");
   const [parentPin, setParentPin] = useState<string>("1234");
   const [parentUnlocked, setParentUnlocked] = useState<boolean>(false);
-  const [selectedVerifyTaskId, setSelectedVerifyTaskId] = useState<string | null>("c-1");
 
-  // Live Unlock Countdown Timer (seconds remaining; auto-locks when 0)
+  const [selectedVerifyTaskId, setSelectedVerifyTaskId] = useState<string | null>("c-1");
+  const [verifySubTab, setVerifySubTab] = useState<"quick" | "live-coach">("quick");
+
   const [unlockRemainingSeconds, setUnlockRemainingSeconds] = useState<number>(0);
   const [isEmergencyCountdown, setIsEmergencyCountdown] = useState<boolean>(false);
 
-  // Celebration Banner when passing a task
   const [celebration, setCelebration] = useState<{
     title: string;
     subtitle: string;
-    unlockedNow: boolean;
   } | null>(null);
 
   const [isGeneratingRule, setIsGeneratingRule] = useState(false);
@@ -125,23 +131,49 @@ export default function HomePage() {
   const [vaultApiKey, setVaultApiKey] = useState<string>("thm_vault_252_local_key");
   const [authUser, setAuthUser] = useState<User | null>(null);
   const [cloudSyncing, setCloudSyncing] = useState<boolean>(false);
+  const [broadcast, setBroadcast] = useState<SystemBroadcastConfig | null>(null);
+  const [broadcastDismissed, setBroadcastDismissed] = useState(false);
+  const [aiUsageCount, setAiUsageCount] = useState<number>(0);
 
-  // Load saved state & preferences safely via clientStorage (Safari iPhone safe)
+  const activeSky: SkyTimeOfDay =
+    skyPreference === "auto" ? autoSky : skyPreference;
+
+  // Apply soft night/twilight contrast class automatically based on active sky
+  useEffect(() => {
+    const isDarkSky = activeSky === "twilight" || activeSky === "night";
+    document.documentElement.classList.toggle("dark", isDarkSky);
+  }, [activeSky]);
+
+  // Hydrate saved preferences & auto-detect local hour on client
   useEffect(() => {
     try {
-      const savedTheme = clientStorage.getString(CLIENT_STORAGE_KEYS.theme);
-      if (savedTheme === "dark") {
-        setDarkMode(true);
-        document.documentElement.classList.add("dark");
+      setAutoSky(detectTimeOfDay(new Date().getHours()));
+
+      const savedSky = clientStorage.getString(EXTRA_KEYS.sky);
+      if (
+        savedSky === "auto" ||
+        savedSky === "dawn" ||
+        savedSky === "noon" ||
+        savedSky === "sunset" ||
+        savedSky === "twilight" ||
+        savedSky === "night"
+      ) {
+        setSkyPreference(savedSky);
       }
-      const savedEffects = clientStorage.getString(CLIENT_STORAGE_KEYS.effects);
-      if (savedEffects === "off") {
+
+      if (clientStorage.getString(CLIENT_STORAGE_KEYS.effects) === "off") {
         setEffectsEnabled(false);
       }
-      const savedGemini = clientStorage.getString(CLIENT_STORAGE_KEYS.geminiKey);
-      if (savedGemini) {
-        setGeminiApiKey(savedGemini);
+      if (clientStorage.getString(EXTRA_KEYS.sound) === "off") {
+        setSoundEnabled(false);
       }
+      if (clientStorage.getString(EXTRA_KEYS.mascot) === "off") {
+        setMascotVisible(false);
+      }
+
+      const savedGemini = clientStorage.getString(CLIENT_STORAGE_KEYS.geminiKey);
+      if (savedGemini) setGeminiApiKey(savedGemini);
+
       const savedVaultKey = clientStorage.getString(CLIENT_STORAGE_KEYS.vaultToken);
       if (savedVaultKey) {
         setVaultApiKey(savedVaultKey);
@@ -152,22 +184,22 @@ export default function HomePage() {
       }
 
       const savedCommitments = clientStorage.getJson<Commitment[]>(
-        STORAGE_KEYS.commitments
+        CLIENT_STORAGE_KEYS.commitments
       );
       if (Array.isArray(savedCommitments) && savedCommitments.length > 0) {
         setCommitments(savedCommitments);
       }
       const savedVaultApps = clientStorage.getJson<VaultAppItem[]>(
-        STORAGE_KEYS.vaultApps
+        CLIENT_STORAGE_KEYS.vaultApps
       );
       if (Array.isArray(savedVaultApps) && savedVaultApps.length > 0) {
         setVaultApps(savedVaultApps);
       }
-      const savedStrategy = clientStorage.getString(STORAGE_KEYS.strategy);
+      const savedStrategy = clientStorage.getString(CLIENT_STORAGE_KEYS.strategy);
       if (savedStrategy === "ALL_OR_NOTHING" || savedStrategy === "TIME_BANK") {
         setUnlockStrategy(savedStrategy);
       }
-      const savedPersona = clientStorage.getString(STORAGE_KEYS.persona);
+      const savedPersona = clientStorage.getString(CLIENT_STORAGE_KEYS.persona);
       if (
         savedPersona === "STRICT_MAVIS" ||
         savedPersona === "FUNNY_COACH" ||
@@ -175,30 +207,29 @@ export default function HomePage() {
       ) {
         setPersona(savedPersona);
       }
-      const savedTimeBank = clientStorage.getString(STORAGE_KEYS.timeBank);
+      const savedTimeBank = clientStorage.getString(CLIENT_STORAGE_KEYS.timeBank);
       if (savedTimeBank && !Number.isNaN(Number(savedTimeBank))) {
         setTimeBankMinutes(Number(savedTimeBank));
       }
-      const savedDebt = clientStorage.getString(STORAGE_KEYS.debtMinutes);
+      const savedDebt = clientStorage.getString(CLIENT_STORAGE_KEYS.debtMinutes);
       if (savedDebt && !Number.isNaN(Number(savedDebt))) {
         setDebtMinutes(Number(savedDebt));
       }
       const savedLogs = clientStorage.getJson<EmergencyLog[]>(
-        STORAGE_KEYS.emergencyLogs
+        CLIENT_STORAGE_KEYS.emergencyLogs
       );
       if (Array.isArray(savedLogs)) {
         setEmergencyLogs(savedLogs);
       }
-      const savedOpMode = clientStorage.getString(STORAGE_KEYS.operationMode);
+      const savedOpMode = clientStorage.getString(CLIENT_STORAGE_KEYS.operationMode);
       if (savedOpMode === "SOLO" || savedOpMode === "SUPERVISOR") {
         setOperationMode(savedOpMode);
       }
-      const savedPin = clientStorage.getString(STORAGE_KEYS.parentPin);
+      const savedPin = clientStorage.getString(CLIENT_STORAGE_KEYS.parentPin);
       if (savedPin && /^\d{4}$/.test(savedPin)) {
         setParentPin(savedPin);
       }
 
-      // Support deep-linking from Apple Shortcuts / Windows Watchdog (?tab=verify | ?tab=setup)
       const params = new URLSearchParams(window.location.search);
       const tabParam = params.get("tab");
       if (
@@ -210,33 +241,32 @@ export default function HomePage() {
         setActiveTab(tabParam);
       }
     } catch {
-      // Ignore storage restrictions
+      // Ignore storage errors
     } finally {
       setHydrated(true);
     }
+
+    // Load global System Broadcast Banner from Firestore `system_config/global`
+    loadSystemBroadcast().then((cfg) => {
+      if (cfg && cfg.enabled && cfg.message.trim()) {
+        setBroadcast(cfg);
+      }
+    });
   }, []);
 
-  // Persist user data changes & sync live state to server API bridge
+  // Persist changes to clientStorage, API bridge, and Cloud Firestore
   useEffect(() => {
     if (!hydrated) return;
-    try {
-      localStorage.setItem(STORAGE_KEYS.commitments, JSON.stringify(commitments));
-      localStorage.setItem(STORAGE_KEYS.vaultApps, JSON.stringify(vaultApps));
-      localStorage.setItem(STORAGE_KEYS.strategy, unlockStrategy);
-      localStorage.setItem(STORAGE_KEYS.persona, persona);
-      localStorage.setItem(STORAGE_KEYS.timeBank, String(timeBankMinutes));
-      localStorage.setItem(STORAGE_KEYS.debtMinutes, String(debtMinutes));
-      localStorage.setItem(
-        STORAGE_KEYS.emergencyLogs,
-        JSON.stringify(emergencyLogs)
-      );
-      localStorage.setItem(STORAGE_KEYS.operationMode, operationMode);
-      localStorage.setItem(STORAGE_KEYS.parentPin, parentPin);
-    } catch {
-      // ignore
-    }
+    clientStorage.setJson(CLIENT_STORAGE_KEYS.commitments, commitments);
+    clientStorage.setJson(CLIENT_STORAGE_KEYS.vaultApps, vaultApps);
+    clientStorage.setString(CLIENT_STORAGE_KEYS.strategy, unlockStrategy);
+    clientStorage.setString(CLIENT_STORAGE_KEYS.persona, persona);
+    clientStorage.setString(CLIENT_STORAGE_KEYS.timeBank, String(timeBankMinutes));
+    clientStorage.setString(CLIENT_STORAGE_KEYS.debtMinutes, String(debtMinutes));
+    clientStorage.setJson(CLIENT_STORAGE_KEYS.emergencyLogs, emergencyLogs);
+    clientStorage.setString(CLIENT_STORAGE_KEYS.operationMode, operationMode);
+    clientStorage.setString(CLIENT_STORAGE_KEYS.parentPin, parentPin);
 
-    // Push current state to /api/v1/sync-state so iPhone Shortcuts & Windows .ps1 read real-time status
     fetch("/api/v1/sync-state", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -253,7 +283,6 @@ export default function HomePage() {
       }),
     }).catch(() => {});
 
-    // Sync to Cloud Firestore when signed in with Firebase Auth
     if (authUser) {
       const pendingCount = commitments.filter((c) => c.status !== "COMPLETED").length;
       const isUnlockedNow =
@@ -283,6 +312,8 @@ export default function HomePage() {
         commitments,
         reports,
         emergencyLogs,
+        aiUsageCount,
+        streakDays: commitments.some((c) => c.status === "COMPLETED") ? 7 : 6,
         updatedAt: new Date().toISOString(),
       }).finally(() => setCloudSyncing(false));
     }
@@ -318,12 +349,8 @@ export default function HomePage() {
           if (Array.isArray(cloud.vaultApps) && cloud.vaultApps.length > 0) {
             setVaultApps(cloud.vaultApps);
           }
-          if (Array.isArray(cloud.reports)) {
-            setReports(cloud.reports);
-          }
-          if (Array.isArray(cloud.emergencyLogs)) {
-            setEmergencyLogs(cloud.emergencyLogs);
-          }
+          if (Array.isArray(cloud.reports)) setReports(cloud.reports);
+          if (Array.isArray(cloud.emergencyLogs)) setEmergencyLogs(cloud.emergencyLogs);
           if (cloud.syncToken) {
             setVaultApiKey(cloud.syncToken);
             clientStorage.setString(CLIENT_STORAGE_KEYS.vaultToken, cloud.syncToken);
@@ -347,7 +374,7 @@ export default function HomePage() {
     return () => unsub();
   }, []);
 
-  // Real-time Unlock Countdown Ticker -> auto-locks when hitting 0
+  // Real-time unlock countdown ticker
   useEffect(() => {
     if (unlockRemainingSeconds <= 0) return;
     const timer = setInterval(() => {
@@ -362,52 +389,54 @@ export default function HomePage() {
     return () => clearInterval(timer);
   }, [unlockRemainingSeconds]);
 
-  const toggleDarkMode = () => {
-    setDarkMode((prev) => {
+  const toggleEffects = () => {
+    thamieSound.click(soundEnabled);
+    setEffectsEnabled((prev) => {
       const next = !prev;
-      document.documentElement.classList.toggle("dark", next);
-      try {
-        localStorage.setItem("thamie_theme", next ? "dark" : "light");
-      } catch {
-        // ignore
-      }
+      clientStorage.setString(CLIENT_STORAGE_KEYS.effects, next ? "on" : "off");
       return next;
     });
   };
 
-  const toggleEffects = () => {
-    setEffectsEnabled((prev) => {
+  const toggleSound = () => {
+    setSoundEnabled((prev) => {
       const next = !prev;
-      try {
-        localStorage.setItem("thamie_effects", next ? "on" : "off");
-      } catch {
-        // ignore
-      }
+      clientStorage.setString(EXTRA_KEYS.sound, next ? "on" : "off");
+      if (next) thamieSound.click(true);
       return next;
     });
+  };
+
+  const toggleMascot = () => {
+    thamieSound.click(soundEnabled);
+    setMascotVisible((prev) => {
+      const next = !prev;
+      clientStorage.setString(EXTRA_KEYS.mascot, next ? "on" : "off");
+      return next;
+    });
+  };
+
+  const handleChangeSkyPreference = (sky: SkyTimeOfDay | "auto") => {
+    thamieSound.click(soundEnabled);
+    setSkyPreference(sky);
+    clientStorage.setString(EXTRA_KEYS.sky, sky);
   };
 
   const handleSaveGeminiKey = (key: string) => {
     setGeminiApiKey(key);
-    try {
-      if (key) {
-        localStorage.setItem("thamie_gemini_api_key", key);
-      } else {
-        localStorage.removeItem("thamie_gemini_api_key");
-      }
-    } catch {
-      // ignore
+    if (key) {
+      clientStorage.setString(CLIENT_STORAGE_KEYS.geminiKey, key);
+    } else {
+      clientStorage.remove(CLIENT_STORAGE_KEYS.geminiKey);
     }
+    thamieSound.success(soundEnabled);
   };
 
   const handleRegenerateToken = () => {
     const nextToken = `thm_${Math.random().toString(36).slice(2, 10)}_${Date.now().toString(36).slice(-4)}`;
     setVaultApiKey(nextToken);
-    try {
-      localStorage.setItem("thamie_vault_api_key", nextToken);
-    } catch {
-      // ignore
-    }
+    clientStorage.setString(CLIENT_STORAGE_KEYS.vaultToken, nextToken);
+    thamieSound.click(soundEnabled);
   };
 
   const handlePullServerState = async () => {
@@ -419,9 +448,7 @@ export default function HomePage() {
       if (!res.ok) return;
       const data = await res.json();
       if (data?.state) {
-        if (Array.isArray(data.state.commitments)) {
-          setCommitments(data.state.commitments);
-        }
+        if (Array.isArray(data.state.commitments)) setCommitments(data.state.commitments);
         if (typeof data.state.timeBankMinutes === "number") {
           setTimeBankMinutes(data.state.timeBankMinutes);
         }
@@ -441,11 +468,7 @@ export default function HomePage() {
     }
   };
 
-  // Cách 2: Gọi API /api/v1/generate-rule dùng Gemini AI tự ra luật kiểm duyệt
-  const handleAddNaturalCommitment = async (
-    title: string,
-    rewardMinutes: number
-  ) => {
+  const handleAddNaturalCommitment = async (title: string, rewardMinutes: number) => {
     setIsGeneratingRule(true);
     setLastRuleBanner(null);
     try {
@@ -457,13 +480,11 @@ export default function HomePage() {
           rewardMinutes,
           persona,
           apiKey: geminiApiKey || undefined,
+          userEmail: authUser?.email || undefined,
+          userId: authUser?.uid || undefined,
         }),
       });
-
-      if (!res.ok) {
-        throw new Error("Generate rule failed");
-      }
-
+      if (!res.ok) throw new Error("Generate rule failed");
       const rule: GeneratedRuleResponse = await res.json();
 
       const newItem: Commitment = {
@@ -479,73 +500,60 @@ export default function HomePage() {
         rewardMinutes: rule.suggested_reward_minutes || rewardMinutes,
         status: "PENDING",
         assignedBy: "Tự cam kết (Solo)",
-        dueDate: "Hôm nay • 22:00",
+        dueDate: "Hôm nay",
         aiNote: rule.ai_note,
         ruleSource: rule.source,
       };
-
       setCommitments((prev) => [newItem, ...prev]);
-      const sourceTag =
-        rule.source === "gemini"
-          ? "✨ Gemini AI vừa ra luật"
-          : "🤖 Bộ phân tích thông minh vừa ra luật (nhập Gemini Key ở tab Khóa App để dùng AI trực tiếp)";
-      setLastRuleBanner(`${sourceTag}: ${rule.ai_note}`);
+      setAiUsageCount((c) => c + 1);
+      setLastRuleBanner(`✨ ${rule.ai_note}`);
+      thamieSound.success(soundEnabled);
     } catch {
-      setLastRuleBanner(
-        "⚠️ Không thể kết nối API tạo luật lúc này. Vui lòng thử lại sau."
-      );
+      setLastRuleBanner("⚠️ Chưa kết nối được AI tạo luật, vui lòng thử lại.");
+      thamieSound.alert(soundEnabled);
     } finally {
       setIsGeneratingRule(false);
     }
   };
 
-  // Cách 1: Tạo nhanh nhiệm vụ từ Hệ sinh thái Thamie Mavis
   const handleAddEcosystemQuickTask = (tpl: EcosystemQuickTask) => {
     const code = `#${Math.floor(1000 + Math.random() * 9000)}`;
-    const antiCheat = tpl.antiCheatTemplate.includes("ngẫu nhiên")
-      ? `${tpl.antiCheatTemplate} (Mã phiên: ${code})`
-      : `${tpl.antiCheatTemplate} • Mã: ${code}`;
-
     const newItem: Commitment = {
       id: `c-eco-${Date.now()}`,
       title: tpl.defaultTitle,
       taskCategory: tpl.taskCategory,
       verifierType: tpl.verifierType,
-      verificationMethod: `Thực hiện trực tiếp trên ${tpl.appName} và nộp minh chứng xác thực`,
+      verificationMethod: `Thực hiện trên ${tpl.appName} và nộp minh chứng`,
       targetCriteria: tpl.targetCriteria,
-      antiCheatChallenge: antiCheat,
+      antiCheatChallenge: `${tpl.antiCheatTemplate} (${code})`,
       approvalMode: "AI_AUTO",
       minPassScore: 7.0,
       rewardMinutes: tpl.defaultRewardMinutes,
       status: "PENDING",
       assignedBy: "Tự cam kết (Solo)",
-      dueDate: "Hôm nay • 21:30",
+      dueDate: "Hôm nay",
       ecosystemAppName: tpl.appName,
       ecosystemAppUrl: tpl.appUrl,
-      aiNote: `${PERSONA_META[persona].name} đã thêm nhiệm vụ liên kết ${tpl.appName}! Bấm "Mở app làm ngay" để bắt đầu nhé.`,
       ruleSource: "ecosystem",
     };
-
     setCommitments((prev) => [newItem, ...prev]);
-    setLastRuleBanner(
-      `🦋 Đã thêm nhanh nhiệm vụ liên kết "${tpl.appName}" kèm nút Mở app làm ngay!`
-    );
+    setLastRuleBanner(`🦋 Đã thêm nhiệm vụ từ ${tpl.appName}`);
+    thamieSound.success(soundEnabled);
   };
 
   const handleDeleteCommitment = (id: string) => {
+    thamieSound.click(soundEnabled);
     setCommitments((prev) => prev.filter((c) => c.id !== id));
   };
 
   const handleUnlockParent = (pinAttempt: string) => {
     if (pinAttempt === parentPin) {
       setParentUnlocked(true);
+      thamieSound.success(soundEnabled);
       return true;
     }
+    thamieSound.alert(soundEnabled);
     return false;
-  };
-
-  const handleChangeParentPin = (newPin: string) => {
-    setParentPin(newPin);
   };
 
   const handleAssignRemoteTask = (payload: {
@@ -556,24 +564,22 @@ export default function HomePage() {
     minCompletionPercent: number;
     rewardMinutes: number;
   }) => {
-    const randomCode = Math.floor(1000 + Math.random() * 9000);
+    const code = `#${Math.floor(1000 + Math.random() * 9000)}`;
     const antiCheat =
       payload.verifierType === "HOMEWORK_GRADE"
-        ? `Viết tay mã #${randomCode} vào góc giấy bài làm trước khi chụp`
-        : payload.verifierType === "LIVE_PHOTO"
-        ? "Đặt 1 cây bút ngang khung hình khi chụp ảnh trực tiếp"
-        : `Chụp ảnh kết quả kèm mã phiên #${randomCode}`;
+        ? `Viết tay mã ${code} vào góc giấy bài làm`
+        : `Chụp trực tiếp kèm mã ${code}`;
 
     const newItem: Commitment = {
       id: `c-${Date.now()}`,
       title: payload.title,
       taskCategory: mapVerifierToCategory(payload.verifierType),
       verifierType: payload.verifierType,
-      verificationMethod: "Nộp minh chứng theo yêu cầu Phụ huynh / Người giám sát",
+      verificationMethod: "Nộp minh chứng theo yêu cầu Phụ huynh",
       targetCriteria:
         payload.approvalMode === "HYBRID_CONDITIONAL"
-          ? `Hoàn thành ≥ ${payload.minCompletionPercent}% bài và đạt ≥ ${payload.minPassScore.toFixed(1)}/10 điểm → Tự mở ${payload.rewardMinutes} phút`
-          : `Phụ huynh duyệt tay sau khi AI chấm sơ bộ (Thưởng ${payload.rewardMinutes} phút)`,
+          ? `Đủ ≥ ${payload.minCompletionPercent}% và ≥ ${payload.minPassScore.toFixed(1)}/10`
+          : "Chờ Phụ huynh duyệt tay",
       antiCheatChallenge: antiCheat,
       approvalMode: payload.approvalMode,
       minPassScore: payload.minPassScore,
@@ -581,40 +587,40 @@ export default function HomePage() {
       rewardMinutes: payload.rewardMinutes,
       status: "PENDING",
       assignedBy: "Phụ huynh / Giám sát",
-      dueDate: "Hôm nay • 21:30",
+      dueDate: "Hôm nay",
       ruleSource: "smart-fallback",
     };
     setCommitments((prev) => [newItem, ...prev]);
+    thamieSound.success(soundEnabled);
   };
 
   const handleToggleVaultApp = (id: string) => {
+    thamieSound.click(soundEnabled);
     setVaultApps((prev) =>
       prev.map((app) => (app.id === id ? { ...app, isLocked: !app.isLocked } : app))
     );
   };
 
   const handleAddVaultApp = (name: string, category: string) => {
-    const newApp: VaultAppItem = {
-      id: `app-${Date.now()}`,
-      name,
-      category,
-      emoji: "🔒",
-      isLocked: true,
-      isCustom: true,
-    };
-    setVaultApps((prev) => [...prev, newApp]);
+    thamieSound.click(soundEnabled);
+    setVaultApps((prev) => [
+      ...prev,
+      { id: `app-${Date.now()}`, name, category, emoji: "🔒", isLocked: true, isCustom: true },
+    ]);
   };
 
   const handleRemoveVaultApp = (id: string) => {
+    thamieSound.click(soundEnabled);
     setVaultApps((prev) => prev.filter((a) => a.id !== id));
   };
 
-  const handleSelectVerifyTask = (commitmentId: string) => {
+  const handleSelectVerifyTask = (commitmentId: string, openLiveCoach = false) => {
+    thamieSound.click(soundEnabled);
     setSelectedVerifyTaskId(commitmentId);
+    setVerifySubTab(openLiveCoach ? "live-coach" : "quick");
     setActiveTab("verify");
   };
 
-  // Xử lý kết quả chấm thật từ /api/v1/verify hoặc Quiz AI (nén ảnh thumbnail <100KB cho Firestore)
   const handleVerificationResult = async (payload: {
     commitmentId: string;
     passed: boolean;
@@ -646,8 +652,7 @@ export default function HomePage() {
       id: `r-${Date.now()}`,
       commitmentId: target.id,
       commitmentTitle: target.title,
-      studentName:
-        operationMode === "SUPERVISOR" ? "Con / Người được giám sát" : "Bạn (Solo)",
+      studentName: operationMode === "SUPERVISOR" ? "Con / Học sinh" : "Bạn (Solo)",
       submittedAt: new Date().toLocaleTimeString("vi-VN", {
         hour: "2-digit",
         minute: "2-digit",
@@ -661,7 +666,7 @@ export default function HomePage() {
       aiReportSummary: payload.feedback,
       feedbackMessage: payload.passed
         ? needsHuman
-          ? "AI đã chấm sơ bộ và chuyển sang trạng thái PENDING_APPROVAL chờ Phụ huynh bấm duyệt!"
+          ? "Đang ở trạng thái PENDING_APPROVAL chờ Phụ huynh bấm duyệt."
           : PERSONA_META[persona].passFeedback(target.rewardMinutes)
         : PERSONA_META[persona].failFeedback,
       emergencyCountAtSubmit: emergencyLogs.length,
@@ -674,39 +679,31 @@ export default function HomePage() {
         : "APPROVED",
     };
     setReports((prev) => [newReport, ...prev]);
+    setAiUsageCount((c) => c + 1);
 
-    if (!payload.passed) return;
+    if (!payload.passed) {
+      thamieSound.alert(soundEnabled);
+      return;
+    }
 
     const updatedCommitments: Commitment[] = commitments.map((c) =>
       c.id === payload.commitmentId
-        ? {
-            ...c,
-            status: needsHuman ? "WAITING_APPROVAL" : "COMPLETED",
-            parentNote: null,
-          }
+        ? { ...c, status: needsHuman ? "WAITING_APPROVAL" : "COMPLETED", parentNote: null }
         : c
     );
     setCommitments(updatedCommitments);
 
     if (!needsHuman) {
-      // Trả nợ phút (nếu có từ Mở khẩn cấp) trước khi cộng vào Ngân hàng Thời gian
       const paidDebt = Math.min(debtMinutes, target.rewardMinutes);
       const netReward = target.rewardMinutes - paidDebt;
       const nextTimeBank = timeBankMinutes + netReward;
 
-      if (paidDebt > 0) {
-        setDebtMinutes((prev) => Math.max(0, prev - paidDebt));
-      }
+      if (paidDebt > 0) setDebtMinutes((prev) => Math.max(0, prev - paidDebt));
       setTimeBankMinutes(nextTimeBank);
 
-      const remainingPending = updatedCommitments.filter(
-        (c) => c.status !== "COMPLETED"
-      ).length;
-
+      const remainingPending = updatedCommitments.filter((c) => c.status !== "COMPLETED").length;
       const unlockedNow =
-        unlockStrategy === "TIME_BANK"
-          ? netReward > 0
-          : remainingPending === 0;
+        unlockStrategy === "TIME_BANK" ? netReward > 0 : remainingPending === 0;
 
       if (unlockedNow) {
         setIsEmergencyCountdown(false);
@@ -715,22 +712,19 @@ export default function HomePage() {
             ? Math.max(netReward, 1)
             : Math.max(nextTimeBank, 30);
         setUnlockRemainingSeconds((prev) => prev + minutesToGrant * 60);
+        thamieSound.unlock(soundEnabled);
+      } else {
+        thamieSound.success(soundEnabled);
       }
 
       setCelebration({
-        title: unlockedNow
-          ? "🎉 KÉT SẮT ĐÃ MỞ KHÓA!"
-          : `✨ Hoàn thành xuất sắc (+${target.rewardMinutes} phút)!`,
-        subtitle:
-          paidDebt > 0
-            ? `Đã trừ ${paidDebt}p nợ khẩn cấp và cộng +${netReward}p vào Ngân hàng Thời gian.${
-                unlockedNow ? " Bộ đếm ngược thời gian giải trí đã bắt đầu!" : ""
-              }`
-            : unlockedNow
-            ? `Bạn đã đạt chuẩn (${payload.score}/10). Đồng hồ đếm ngược thời gian giải trí đã kích hoạt — hết giờ sẽ tự động khóa lại!`
-            : `Đã cộng +${netReward} phút vào Ngân hàng Thời gian. Còn ${remainingPending} nhiệm vụ nữa để mở toàn bộ Két!`,
-        unlockedNow,
+        title: unlockedNow ? "🎉 Két Sắt đã mở khóa!" : `✨ Hoàn thành (+${target.rewardMinutes}p)`,
+        subtitle: unlockedNow
+          ? "Đồng hồ giải trí đã bắt đầu — hết giờ sẽ tự khóa lại."
+          : `Còn ${remainingPending} nhiệm vụ nữa để mở toàn bộ Két.`,
       });
+    } else {
+      thamieSound.success(soundEnabled);
     }
   };
 
@@ -750,7 +744,6 @@ export default function HomePage() {
     if (targetReport) {
       const targetTask = commitments.find((c) => c.id === targetReport.commitmentId);
       const rewardToGrant = targetTask?.rewardMinutes ?? 25;
-
       setCommitments((prev) =>
         prev.map((c) =>
           c.id === targetReport.commitmentId
@@ -758,7 +751,7 @@ export default function HomePage() {
                 ...c,
                 status: decision === "APPROVED" ? "COMPLETED" : "PENDING",
                 parentNote:
-                  decision === "REJECTED" ? parentMessage || "Hãy kiểm tra lại và nộp lại nhé!" : null,
+                  decision === "REJECTED" ? parentMessage || "Kiểm tra lại rồi nộp lại nhé!" : null,
               }
             : c
         )
@@ -767,11 +760,9 @@ export default function HomePage() {
         setTimeBankMinutes((prev) => prev + rewardToGrant);
         setIsEmergencyCountdown(false);
         setUnlockRemainingSeconds((prev) => prev + rewardToGrant * 60);
-        setCelebration({
-          title: "👩‍👦 Phụ huynh đã duyệt & mở khóa!",
-          subtitle: `Đã cộng +${rewardToGrant} phút thưởng vào Ngân hàng Thời gian và kích hoạt mở khóa Két Sắt.`,
-          unlockedNow: true,
-        });
+        thamieSound.unlock(soundEnabled);
+      } else {
+        thamieSound.alert(soundEnabled);
       }
     }
   };
@@ -785,11 +776,7 @@ export default function HomePage() {
       )
     );
     setTimeBankMinutes((prev) => prev + bonusMinutes);
-    setCelebration({
-      title: `🎁 Phụ huynh thưởng thêm +${bonusMinutes} phút!`,
-      subtitle: "Phần thưởng khích lệ đã được cộng trực tiếp vào Ngân hàng Thời gian.",
-      unlockedNow: false,
-    });
+    thamieSound.success(soundEnabled);
   };
 
   const handleStartTimeBankSession = () => {
@@ -797,15 +784,16 @@ export default function HomePage() {
     setIsEmergencyCountdown(false);
     setUnlockRemainingSeconds(timeBankMinutes * 60);
     setTimeBankMinutes(0);
+    thamieSound.unlock(soundEnabled);
   };
 
   const handleLockVaultNow = () => {
-    // If ending a normal session early, refund remaining whole minutes to Time Bank
     if (!isEmergencyCountdown && unlockRemainingSeconds > 60) {
       setTimeBankMinutes((prev) => prev + Math.floor(unlockRemainingSeconds / 60));
     }
     setUnlockRemainingSeconds(0);
     setIsEmergencyCountdown(false);
+    thamieSound.click(soundEnabled);
   };
 
   const handleEmergencyUnlock = (reason: string) => {
@@ -814,158 +802,105 @@ export default function HomePage() {
     const addedDebt = penalty - deductedFromBank;
 
     setTimeBankMinutes((prev) => Math.max(0, prev - penalty));
-    if (addedDebt > 0) {
-      setDebtMinutes((prev) => prev + addedDebt);
-    }
+    if (addedDebt > 0) setDebtMinutes((prev) => prev + addedDebt);
 
-    // Activate 3-minute (180s) emergency unlock countdown
     setIsEmergencyCountdown(true);
     setUnlockRemainingSeconds(3 * 60);
+    thamieSound.alert(soundEnabled);
 
     const timeStr = new Date().toLocaleTimeString("vi-VN", {
       hour: "2-digit",
       minute: "2-digit",
     });
 
-    const newLog: EmergencyLog = {
-      id: `emg-${Date.now()}`,
-      reason,
-      timestamp: `Hôm nay, ${timeStr}`,
-      deductedMinutes: deductedFromBank,
-      addedDebtMinutes: addedDebt,
-    };
-    setEmergencyLogs((prev) => [newLog, ...prev]);
+    setEmergencyLogs((prev) => [
+      {
+        id: `emg-${Date.now()}`,
+        reason,
+        timestamp: `Hôm nay, ${timeStr}`,
+        deductedMinutes: deductedFromBank,
+        addedDebtMinutes: addedDebt,
+      },
+      ...prev,
+    ]);
 
-    const logReport: ReportSubmission = {
-      id: `r-emg-${Date.now()}`,
-      commitmentId: "emergency",
-      commitmentTitle: "⚠️ Mở khóa khẩn cấp 3 phút (Trừ 10p quỹ thưởng)",
-      studentName: "Bạn (Thamie User)",
-      submittedAt: timeStr,
-      verifierType: "LIVE_PHOTO",
-      antiCheatPassed: true,
-      aiCompletionRate: 0,
-      aiScore: 0,
-      aiReportSummary: `Lý do mở khẩn cấp: "${reason}". Đã trừ ${deductedFromBank}p quỹ thưởng${
-        addedDebt > 0 ? ` và cộng ${addedDebt}p nợ sang hôm sau` : ""
-      }.`,
-      feedbackMessage:
-        "Hệ thống đã ghi nhận lịch sử vi phạm mở khẩn cấp và tự động khóa lại sau đúng 3 phút.",
-      status: "APPROVED",
-    };
-    setReports((prev) => [logReport, ...prev]);
+    setReports((prev) => [
+      {
+        id: `r-emg-${Date.now()}`,
+        commitmentId: "emergency",
+        commitmentTitle: "⚠️ Mở khẩn cấp 3 phút (-10p)",
+        studentName: "Bạn",
+        submittedAt: timeStr,
+        verifierType: "LIVE_PHOTO",
+        antiCheatPassed: true,
+        aiCompletionRate: 0,
+        aiScore: 0,
+        aiReportSummary: `Lý do: "${reason}"`,
+        feedbackMessage: "Tự động khóa lại sau 3 phút.",
+        status: "APPROVED",
+      },
+      ...prev,
+    ]);
   };
 
-  const mascotContent = useMemo(() => {
-    const pending = commitments.filter((c) => c.status !== "COMPLETED").length;
-    const pMeta = PERSONA_META[persona];
+  // Concise 1-sentence Butterfly Mascot suggestion
+  const mascotInfo = useMemo(() => {
+    const firstPending = commitments.find((c) => c.status !== "COMPLETED");
+    const pendingCount = commitments.filter((c) => c.status !== "COMPLETED").length;
+
     if (activeTab === "vault") {
+      if (pendingCount === 0 || unlockRemainingSeconds > 0) {
+        return {
+          message: "Két đã mở rồi — tận hưởng phần thưởng xứng đáng nhé!",
+        };
+      }
       return {
-        mood:
-          pending === 0 || unlockRemainingSeconds > 0
-            ? ("happy" as const)
-            : pMeta.mood,
-        badgeLabel: pMeta.badgeLabel,
-        message:
-          pending === 0 || unlockRemainingSeconds > 0
-            ? pMeta.vaultUnlockedLine
-            : pMeta.vaultLockedLine(pending),
+        message: `Còn ${pendingCount} việc nhỏ nữa là mở Két — làm xong "${firstPending?.title}" nhé!`,
+        actionLabel: "Làm ngay",
+        onAction: firstPending
+          ? () => handleSelectVerifyTask(firstPending.id, false)
+          : undefined,
       };
     }
     if (activeTab === "verify") {
       return {
-        mood: "strict" as const,
-        badgeLabel: pMeta.badgeLabel,
-        message: pMeta.verifyPromptLine,
+        message: "Chụp trực tiếp hoặc vào Phòng Live để Giám thị AI mở khóa Két ngay.",
       };
     }
     if (activeTab === "supervisor") {
       return {
-        mood: pMeta.mood,
-        badgeLabel: pMeta.badgeLabel,
-        message: pMeta.supervisorLine,
+        message: "Xem Phiếu Report, duyệt mở khóa và theo dõi chuỗi Streak 7 ngày tại đây.",
       };
     }
     return {
-      mood: "setup" as const,
-      badgeLabel: pMeta.badgeLabel,
-      message: pMeta.setupLine,
+      message: "Copy Token cho Apple Shortcuts hoặc tải script Windows để khóa app thật.",
     };
-  }, [activeTab, commitments, persona, unlockRemainingSeconds]);
+  }, [activeTab, commitments, unlockRemainingSeconds]);
 
   return (
     <div className="min-h-dvh flex flex-col relative">
-      {/* Hiệu ứng nhẹ nhàng ở nền (tắt/bật được) */}
-      <AmbientEffects enabled={effectsEnabled} />
+      {/* Static 5-time-of-day Meadow/Sky Backdrop (NO zoom/pan/parallax, NO dark neon) */}
+      <MeadowBackdrop timeOfDay={activeSky} />
 
-      {/* Top Sticky Header */}
-      <header className="sticky top-0 z-40 border-b-2 border-[#EBD5C3] dark:border-[#4A352B] bg-[#FFF9F2]/92 dark:bg-[#1C1411]/92 backdrop-blur-md">
-        <div className="max-w-6xl mx-auto px-3 sm:px-4 h-16 sm:h-[72px] flex items-center justify-between gap-2">
-          {/* Brand Logo + Title */}
-          <div className="flex items-center gap-2.5 min-w-0">
-            <ThamieLogo size={42} className="shrink-0 drop-shadow-xs" />
-            <div className="min-w-0">
-              <div className="flex items-center gap-1.5">
-                <h1 className="text-base sm:text-lg font-black tracking-tight text-[#3A2418] dark:text-[#FDF5EC] truncate">
-                  Thamie Kỷ Luật
-                </h1>
-                <span className="hidden sm:inline-flex px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-[#FDE293] text-[#4A2B18]">
-                  Vault AI
-                </span>
-              </div>
-              <p className="text-[11px] sm:text-xs font-bold text-[#8C5B3E] dark:text-[#D8B49E] truncate">
-                by Thamie Mavis Ecosystem • Làm thật, Mở thưởng thật
-              </p>
-            </div>
-          </div>
+      {/* Gentle light motes / fireflies / petals */}
+      <AmbientEffects enabled={effectsEnabled} timeOfDay={activeSky} />
 
-          {/* Right Controls */}
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={toggleEffects}
-              title={
-                effectsEnabled
-                  ? "Tắt hiệu ứng nền (tiết kiệm pin iPhone)"
-                  : "Bật hiệu ứng cánh hoa & bướm"
-              }
-              aria-label="Bật hoặc tắt hiệu ứng nền"
-              className={`btn-3d px-2.5 py-2 text-xs ${
-                effectsEnabled ? "btn-3d-pink" : "btn-3d-soft"
-              }`}
-            >
-              <Sparkles className="w-4 h-4" />
-              <span className="hidden lg:inline">
-                {effectsEnabled ? "Hiệu ứng: Bật" : "Hiệu ứng: Tắt"}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={toggleDarkMode}
-              title={darkMode ? "Chuyển sang chế độ Ngày" : "Chuyển sang chế độ Đêm"}
-              aria-label="Chuyển chế độ Ngày hoặc Đêm"
-              className="btn-3d btn-3d-soft px-2.5 py-2 text-xs"
-            >
-              {darkMode ? (
-                <Sun className="w-4 h-4 text-[#F5C358]" />
-              ) : (
-                <Moon className="w-4 h-4 text-[#7C4D32]" />
-              )}
-            </button>
-
-            {/* Firebase Auth Login / Account */}
-            <AuthMenu user={authUser} cloudSyncing={cloudSyncing} />
-
+      {/* MINIMALIST GLASSMORPHISM HEADER */}
+      <header className="sticky top-0 z-40 glass-strong border-x-0 border-t-0">
+        <div className="max-w-5xl mx-auto px-3 sm:px-4 h-15 flex items-center justify-between gap-2">
+          {/* Left: Logo + 9-dot EcosystemSwitcher */}
+          <div className="flex items-center gap-2 min-w-0">
+            <ThamieLogo size={36} className="shrink-0" />
+            <span className="text-sm sm:text-base font-black tracking-tight text-[#2D241E] dark:text-[#F6F4EF] truncate">
+              Thamie Kỷ Luật
+            </span>
             <EcosystemSwitcher />
           </div>
-        </div>
 
-        {/* Desktop 4-Tab Bar */}
-        <div className="hidden md:block border-t border-[#F3E2D4] dark:border-[#34251E] bg-[#FFF5EA]/85 dark:bg-[#231915]/85">
+          {/* Center (Desktop): 4 Compact Pill Tabs */}
           <nav
             aria-label="Điều hướng chính"
-            className="max-w-6xl mx-auto px-4 py-2 flex items-center gap-2"
+            className="hidden md:flex items-center gap-1 p-1 rounded-full bg-white/55 dark:bg-white/10 border border-white/70 dark:border-white/15"
           >
             {NAV_ITEMS.map((item) => {
               const Icon = item.icon;
@@ -974,68 +909,146 @@ export default function HomePage() {
                 <button
                   key={item.id}
                   type="button"
-                  onClick={() => setActiveTab(item.id)}
-                  className={`btn-3d px-4 py-2 text-sm ${
-                    active ? "btn-3d-caramel" : "btn-3d-soft"
+                  onClick={() => {
+                    thamieSound.click(soundEnabled);
+                    setActiveTab(item.id);
+                  }}
+                  className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-extrabold transition-all cursor-pointer ${
+                    active
+                      ? "bg-[#985A35] text-white shadow-xs"
+                      : "text-[#4A3B31] dark:text-[#DDE3EE] hover:bg-white/60 dark:hover:bg-white/10"
                   }`}
                 >
-                  <Icon className="w-4 h-4" />
+                  <Icon className="w-3.5 h-3.5" />
                   <span>{item.label}</span>
                 </button>
               );
             })}
           </nav>
+
+          {/* Right: Effects/Sound + Avatar Dropdown */}
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={toggleEffects}
+              title={effectsEnabled ? "Tắt hiệu ứng nền" : "Bật hiệu ứng nền"}
+              aria-label="Bật hoặc tắt hiệu ứng nền"
+              className={`w-9 h-9 rounded-full inline-flex items-center justify-center transition-all cursor-pointer ${
+                effectsEnabled
+                  ? "bg-pink-200/80 dark:bg-pink-400/25 text-[#6D2842] dark:text-pink-200 border border-pink-300/70"
+                  : "btn-3d-soft opacity-70"
+              }`}
+            >
+              <Sparkles className="w-4 h-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={toggleSound}
+              title={soundEnabled ? "Tắt âm thanh" : "Bật âm thanh"}
+              aria-label="Bật hoặc tắt âm thanh"
+              className={`w-9 h-9 rounded-full inline-flex items-center justify-center transition-all cursor-pointer ${
+                soundEnabled
+                  ? "bg-amber-200/80 dark:bg-amber-400/25 text-[#5C3A0E] dark:text-amber-200 border border-amber-300/70"
+                  : "btn-3d-soft opacity-70"
+              }`}
+            >
+              {soundEnabled ? (
+                <Volume2 className="w-4 h-4" />
+              ) : (
+                <VolumeX className="w-4 h-4" />
+              )}
+            </button>
+
+            <AuthMenu
+              user={authUser}
+              cloudSyncing={cloudSyncing}
+              persona={persona}
+              geminiApiKey={geminiApiKey}
+              effectsEnabled={effectsEnabled}
+              soundEnabled={soundEnabled}
+              mascotVisible={mascotVisible}
+              skyPreference={skyPreference}
+              onChangePersona={(p) => {
+                thamieSound.click(soundEnabled);
+                setPersona(p);
+              }}
+              onSaveGeminiKey={handleSaveGeminiKey}
+              onToggleEffects={toggleEffects}
+              onToggleSound={toggleSound}
+              onToggleMascot={toggleMascot}
+              onChangeSkyPreference={handleChangeSkyPreference}
+            />
+          </div>
         </div>
       </header>
 
-      {/* Main Content */}
-      <main className="relative z-10 flex-1 max-w-6xl w-full mx-auto px-3 sm:px-4 pt-4 sm:pt-6 space-y-5">
-        {/* Celebration Banner */}
+      {/* MAIN CONTENT */}
+      <main
+        className={`relative z-10 flex-1 w-full mx-auto px-3 sm:px-4 pt-5 space-y-4 ${
+          activeTab === "vault" ? "max-w-3xl" : "max-w-5xl"
+        }`}
+      >
+        {/* System Broadcast Banner (from Firestore system_config/global) */}
+        {broadcast?.enabled && broadcast.message && !broadcastDismissed && (
+          <div
+            className={`thamie-card px-4 py-2.5 flex items-center justify-between gap-2.5 text-xs sm:text-sm ${
+              broadcast.tone === "warning"
+                ? "border-amber-400/80"
+                : broadcast.tone === "celebrate"
+                ? "border-emerald-400/80"
+                : "border-sky-300/80"
+            }`}
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <Megaphone className="w-4 h-4 text-[#985A35] dark:text-[#FCE29F] shrink-0" />
+              <p className="font-bold text-[#2D241E] dark:text-[#F6F4EF] truncate sm:whitespace-normal">
+                {broadcast.message}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setBroadcastDismissed(true)}
+              aria-label="Ẩn thông báo"
+              className="p-1 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 shrink-0 cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
+        {/* Celebration Toast */}
         {celebration && (
-          <div className="thamie-card p-4 sm:p-5 bg-gradient-to-r from-[#ECFDF5] via-[#FEF3C7] to-[#FCE7F3] dark:from-[#163127] dark:via-[#3B2E16] dark:to-[#3A1F2B] border-2 border-emerald-400 flex flex-wrap items-center justify-between gap-3 animate-bounce [animation-iteration-count:1]">
-            <div className="flex items-start gap-3">
-              <div className="w-11 h-11 rounded-2xl bg-emerald-500 text-white flex items-center justify-center shrink-0">
-                <PartyPopper className="w-6 h-6" />
-              </div>
+          <div className="thamie-card px-4 py-3 flex items-center justify-between gap-3 border-emerald-400/80">
+            <div className="flex items-center gap-2.5">
+              <PartyPopper className="w-5 h-5 text-emerald-600 dark:text-emerald-300 shrink-0" />
               <div>
-                <h3 className="text-base sm:text-lg font-black text-emerald-950 dark:text-emerald-100">
+                <p className="text-sm font-black text-emerald-900 dark:text-emerald-100">
                   {celebration.title}
-                </h3>
-                <p className="text-xs sm:text-sm font-bold text-[#4A2B18] dark:text-[#FDE8D3]">
+                </p>
+                <p className="text-xs font-semibold text-[#5C4A3F] dark:text-[#D5DCE8]">
                   {celebration.subtitle}
                 </p>
               </div>
             </div>
-            <div className="flex items-center gap-2 ml-auto">
-              {activeTab !== "vault" && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setActiveTab("vault");
-                    setCelebration(null);
-                  }}
-                  className="btn-3d btn-3d-emerald px-3.5 py-2 text-xs"
-                >
-                  Xem Két Sắt ngay
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => setCelebration(null)}
-                aria-label="Đóng thông báo chúc mừng"
-                className="p-2 rounded-xl bg-white/70 dark:bg-black/30 cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={() => setCelebration(null)}
+              aria-label="Đóng"
+              className="p-1.5 rounded-xl hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
           </div>
         )}
 
-        {/* Mascot Guide */}
+        {/* Butterfly Assistant Mascot (Hideable) */}
         <MascotGuide
-          message={mascotContent.message}
-          mood={mascotContent.mood}
-          badgeLabel={mascotContent.badgeLabel}
+          message={mascotInfo.message}
+          visible={mascotVisible}
+          onToggleVisible={toggleMascot}
+          actionLabel={mascotInfo.actionLabel}
+          onAction={mascotInfo.onAction}
         />
 
         {/* Active View */}
@@ -1046,14 +1059,12 @@ export default function HomePage() {
             timeBankMinutes={timeBankMinutes}
             debtMinutes={debtMinutes}
             unlockStrategy={unlockStrategy}
-            persona={persona}
             unlockRemainingSeconds={unlockRemainingSeconds}
             isEmergencyCountdown={isEmergencyCountdown}
             emergencyLogs={emergencyLogs}
             isGeneratingRule={isGeneratingRule}
             lastRuleBanner={lastRuleBanner}
             onChangeUnlockStrategy={setUnlockStrategy}
-            onChangePersona={setPersona}
             onAddNaturalCommitment={handleAddNaturalCommitment}
             onAddEcosystemQuickTask={handleAddEcosystemQuickTask}
             onDeleteCommitment={handleDeleteCommitment}
@@ -1071,7 +1082,10 @@ export default function HomePage() {
           <VerificationCenter
             commitments={commitments}
             selectedTaskId={selectedVerifyTaskId}
+            preferredSubTab={verifySubTab}
             geminiApiKey={geminiApiKey}
+            userEmail={authUser?.email}
+            userId={authUser?.uid}
             persona={persona}
             operationMode={operationMode}
             onSelectTask={setSelectedVerifyTaskId}
@@ -1091,7 +1105,7 @@ export default function HomePage() {
             onChangeOperationMode={setOperationMode}
             onUnlockParent={handleUnlockParent}
             onLockParent={() => setParentUnlocked(false)}
-            onChangeParentPin={handleChangeParentPin}
+            onChangeParentPin={setParentPin}
             onAssignRemoteTask={handleAssignRemoteTask}
             onReviewReport={handleReviewReport}
             onBonusMinutes={handleBonusMinutes}
@@ -1114,15 +1128,15 @@ export default function HomePage() {
         )}
       </main>
 
-      {/* Ecosystem Footer */}
+      {/* Clean Minimal Ecosystem Footer */}
       <div className="relative z-10">
         <EcosystemFooter />
       </div>
 
-      {/* Mobile Bottom Navigation Bar (Pinned for iPhone) */}
+      {/* Mobile Bottom Glass Pill Bar (Pinned for iPhone Safari) */}
       <nav
         aria-label="Thanh điều hướng di động"
-        className="md:hidden fixed bottom-0 inset-x-0 z-40 border-t-2 border-[#EBD5C3] dark:border-[#4A352B] bg-[#FFF9F2]/96 dark:bg-[#1E1612]/96 backdrop-blur-md pb-safe"
+        className="md:hidden fixed bottom-0 inset-x-0 z-40 glass-strong border-x-0 border-b-0 pb-safe"
       >
         <div className="grid grid-cols-4 gap-1 px-2 pt-1.5 pb-1">
           {NAV_ITEMS.map((item) => {
@@ -1132,17 +1146,18 @@ export default function HomePage() {
               <button
                 key={item.id}
                 type="button"
-                onClick={() => setActiveTab(item.id)}
-                className={`flex flex-col items-center justify-center gap-0.5 py-1.5 px-1 rounded-2xl transition-all cursor-pointer ${
+                onClick={() => {
+                  thamieSound.click(soundEnabled);
+                  setActiveTab(item.id);
+                }}
+                className={`flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-2xl transition-all cursor-pointer ${
                   active
-                    ? "bg-[#FDE293] text-[#3A2418] font-black shadow-xs"
-                    : "text-[#765442] dark:text-[#D4B8A6] font-bold"
+                    ? "bg-[#985A35] text-white font-black shadow-xs"
+                    : "text-[#5C4A3F] dark:text-[#DDE3EE] font-bold"
                 }`}
               >
-                <Icon className="w-5 h-5" />
-                <span className="text-[10px] leading-tight truncate max-w-full">
-                  {item.shortLabel}
-                </span>
+                <Icon className="w-4 h-4" />
+                <span className="text-[10px] leading-tight">{item.label}</span>
               </button>
             );
           })}

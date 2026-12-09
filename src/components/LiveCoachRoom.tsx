@@ -28,6 +28,8 @@ import type { LiveCoachResponse } from "@/app/api/v1/live-coach/route";
 interface LiveCoachRoomProps {
   activeTask: Commitment;
   geminiApiKey: string;
+  userEmail?: string | null;
+  userId?: string | null;
   persona: ModeratorPersona;
   operationMode: OperationMode;
   onSwitchToQuickProof: () => void;
@@ -57,6 +59,8 @@ function formatMMSS(totalSeconds: number): string {
 export function LiveCoachRoom({
   activeTask,
   geminiApiKey,
+  userEmail,
+  userId,
   persona,
   operationMode,
   onSwitchToQuickProof,
@@ -279,6 +283,8 @@ export function LiveCoachRoom({
           taskTitle: activeTask.title,
           persona,
           apiKey: geminiApiKey || undefined,
+          userEmail: userEmail || undefined,
+          userId: userId || undefined,
         }),
       });
       clearTimeout(timeout);

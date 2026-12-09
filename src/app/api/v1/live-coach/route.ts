@@ -1,5 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { GoogleGenerativeAI } from "@google/generative-ai";
+import {
+  formatGeminiErrorVi,
+  resolveHybridGeminiKey,
+} from "@/lib/ai-guard";
 import { ModeratorPersona } from "@/types/discipline";
 
 export interface LiveCoachResponse {
@@ -67,6 +71,7 @@ function buildFallbackLiveCoach(
 export async function POST(request: NextRequest) {
   let mode: "camera" | "screen" = "camera";
   let persona: ModeratorPersona = "GENTLE_THAMIE";
+  let usedKey: string | null = null;
 
   try {
     const body = await request.json();
@@ -101,12 +106,20 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const activeApiKey = process.env.GEMINI_API_KEY?.trim() || clientApiKey;
-    if (!activeApiKey || activeApiKey === "your_gemini_api_key_here") {
+    const keyDecision = resolveHybridGeminiKey({
+      clientApiKey,
+      userEmail: body?.userEmail,
+      userId: body?.userId,
+      userPlan: body?.userPlan,
+      dailyAiLimit: body?.dailyAiLimit,
+    });
+
+    if (!keyDecision.allowed || !keyDecision.apiKey) {
       return NextResponse.json(buildFallbackLiveCoach(mode, persona));
     }
 
-    const genAI = new GoogleGenerativeAI(activeApiKey);
+    usedKey = keyDecision.apiKey;
+    const genAI = new GoogleGenerativeAI(usedKey);
     const model = genAI.getGenerativeModel({
       model: "gemini-2.5-flash",
       generationConfig: {
@@ -169,7 +182,14 @@ BẮT BUỘC trả về JSON hợp lệ:
       posture_feedback: feedback,
       source: "gemini-vision",
     } satisfies LiveCoachResponse);
-  } catch {
-    return NextResponse.json(buildFallbackLiveCoach(mode, persona));
+  } catch (err) {
+    const fb = buildFallbackLiveCoach(mode, persona);
+    return NextResponse.json({
+      ...fb,
+      posture_feedback:
+        formatGeminiErrorVi(err, usedKey).length < 90
+          ? formatGeminiErrorVi(err, usedKey)
+          : fb.posture_feedback,
+    });
   }
 }

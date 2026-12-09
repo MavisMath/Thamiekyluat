@@ -1,66 +1,75 @@
 "use client";
 
 import React from "react";
+import type { SkyTimeOfDay } from "@/components/MeadowBackdrop";
 
 interface AmbientEffectsProps {
   enabled: boolean;
+  timeOfDay: SkyTimeOfDay;
 }
 
-const PETALS = [
-  { left: "6%", delay: "0s", duration: "15s", size: 12, kind: "petal" as const },
-  { left: "22%", delay: "4s", duration: "18s", size: 15, kind: "butterfly" as const },
-  { left: "41%", delay: "2s", duration: "16s", size: 10, kind: "petal" as const },
-  { left: "63%", delay: "6s", duration: "19s", size: 14, kind: "star" as const },
-  { left: "79%", delay: "1.5s", duration: "17s", size: 16, kind: "butterfly" as const },
-  { left: "92%", delay: "5s", duration: "14s", size: 11, kind: "petal" as const },
+const MOTES = [
+  { left: "8%", delay: "0s", duration: "19s", size: 7 },
+  { left: "23%", delay: "5s", duration: "22s", size: 9 },
+  { left: "42%", delay: "2.5s", duration: "20s", size: 6 },
+  { left: "61%", delay: "7s", duration: "24s", size: 8 },
+  { left: "78%", delay: "1.5s", duration: "21s", size: 7 },
+  { left: "91%", delay: "4s", duration: "18s", size: 8 },
 ];
 
 /**
- * Hiệu ứng cánh hoa pastel & bướm vàng nhỏ bay nhẹ ở nền.
- * Hoàn toàn dùng CSS GPU transform/opacity (chỉ 6 phần tử) và unmount ngay khi tắt
- * để đảm bảo mượt mà 60fps không lag trên iPhone.
+ * Hạt sáng / đom đóm (twilight/night) hoặc cánh hoa nắng nhẹ (dawn/noon/sunset)
+ * bay rất chậm và tinh tế. Unmount hoàn toàn khi tắt để tối ưu pin & 60fps trên iPhone.
  */
-export function AmbientEffects({ enabled }: AmbientEffectsProps) {
+export function AmbientEffects({ enabled, timeOfDay }: AmbientEffectsProps) {
   if (!enabled) return null;
+
+  const isEvening = timeOfDay === "twilight" || timeOfDay === "night";
 
   return (
     <div
       aria-hidden="true"
       className="pointer-events-none fixed inset-0 overflow-hidden z-0 select-none"
     >
-      {PETALS.map((item, idx) => (
+      {MOTES.map((m, idx) => (
         <div
           key={idx}
-          className="absolute -top-8 animate-thamie-petal"
+          className="absolute bottom-0 animate-thamie-mote"
           style={{
-            left: item.left,
-            animationDelay: item.delay,
-            animationDuration: item.duration,
+            left: m.left,
+            animationDelay: m.delay,
+            animationDuration: m.duration,
           }}
         >
-          {item.kind === "petal" && (
-            <svg width={item.size} height={item.size} viewBox="0 0 20 20" fill="none">
+          {isEvening ? (
+            /* Soft warm firefly / light mote */
+            <span
+              className="block rounded-full"
+              style={{
+                width: m.size,
+                height: m.size,
+                backgroundColor: "#FFF3B0",
+                boxShadow: "0 0 10px 3px rgba(255, 240, 168, 0.55)",
+              }}
+            />
+          ) : idx % 2 === 0 ? (
+            /* Soft sunlit mote */
+            <span
+              className="block rounded-full"
+              style={{
+                width: m.size,
+                height: m.size,
+                backgroundColor: "rgba(255, 250, 232, 0.85)",
+                boxShadow: "0 0 8px 2px rgba(255, 244, 200, 0.5)",
+              }}
+            />
+          ) : (
+            /* Gentle pastel petal */
+            <svg width={m.size + 4} height={m.size + 4} viewBox="0 0 20 20" fill="none">
               <path
-                d="M10 1C15 5 18 11 10 19C2 11 5 5 10 1Z"
-                fill="#F4A7B9"
+                d="M10 2C14.5 5.5 17 11 10 18C3 11 5.5 5.5 10 2Z"
+                fill="#F7B3C5"
                 fillOpacity="0.65"
-              />
-            </svg>
-          )}
-          {item.kind === "butterfly" && (
-            <svg width={item.size + 4} height={item.size + 4} viewBox="0 0 24 24" fill="none">
-              <ellipse cx="7.5" cy="9" rx="5.5" ry="4" fill="#F8CA59" fillOpacity="0.6" />
-              <ellipse cx="16.5" cy="9" rx="5.5" ry="4" fill="#F8CA59" fillOpacity="0.6" />
-              <ellipse cx="9" cy="15" rx="3.5" ry="2.8" fill="#F4A7B9" fillOpacity="0.6" />
-              <ellipse cx="15" cy="15" rx="3.5" ry="2.8" fill="#F4A7B9" fillOpacity="0.6" />
-            </svg>
-          )}
-          {item.kind === "star" && (
-            <svg width={item.size} height={item.size} viewBox="0 0 20 20" fill="none">
-              <path
-                d="M10 1L12.2 7.8L19 10L12.2 12.2L10 19L7.8 12.2L1 10L7.8 7.8L10 1Z"
-                fill="#EAB038"
-                fillOpacity="0.55"
               />
             </svg>
           )}
