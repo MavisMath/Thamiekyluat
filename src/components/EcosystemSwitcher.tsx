@@ -38,7 +38,7 @@ export function EcosystemSwitcher() {
       </button>
 
       {open && (
-        <div className="absolute left-0 mt-2.5 w-76 sm:w-84 rounded-2xl glass-strong p-2.5 z-50">
+        <div className="absolute left-0 mt-2.5 w-76 sm:w-84 rounded-2xl bg-white/95 dark:bg-[#24201C]/95 backdrop-blur-2xl border border-white/80 dark:border-[#F5EFE6]/15 shadow-2xl p-2.5 z-50 text-[#3E2723] dark:text-[#F5EFE6]">
           <div className="px-2.5 py-1.5 mb-1.5 flex items-center gap-1.5">
             <Sparkles className="w-3.5 h-3.5 text-[#D99B26]" />
             <span className="text-xs font-extrabold uppercase tracking-wider text-[#665448] dark:text-[#D5DCE8]">

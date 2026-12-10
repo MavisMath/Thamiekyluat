@@ -65,6 +65,13 @@ export async function POST(request: NextRequest) {
     topic = typeof body?.topic === "string" ? body.topic.trim() : "";
     const taskTitle =
       typeof body?.taskTitle === "string" ? body.taskTitle.trim() : "";
+    const targetUrl =
+      typeof body?.targetUrl === "string" ? body.targetUrl.trim() : "";
+    const targetAppName =
+      typeof body?.targetAppName === "string" ? body.targetAppName.trim() : "";
+    const quantity =
+      typeof body?.quantity === "number" ? body.quantity : undefined;
+    const unit = typeof body?.unit === "string" ? body.unit.trim() : "";
     const clientApiKey =
       typeof body?.apiKey === "string" ? body.apiKey.trim() : "";
 
@@ -95,10 +102,18 @@ export async function POST(request: NextRequest) {
       },
     });
 
+    const extraContext = [
+      targetUrl ? `- Trang web mục tiêu: ${targetUrl}` : null,
+      targetAppName ? `- Ứng dụng học: ${targetAppName}` : null,
+      quantity && unit ? `- Định lượng cam kết: ${quantity} ${unit}` : null,
+    ]
+      .filter(Boolean)
+      .join("\n");
+
     const prompt = `Bạn là Giám thị AI của Thamie Kỷ Luật. Người dùng vừa hoàn thành nhiệm vụ học tập "${taskTitle || combinedTopic}" với nội dung/chủ đề tóm tắt như sau:
 "${combinedTopic}"
-
-Hãy tạo đúng 3 câu hỏi trắc nghiệm ngắn (mỗi câu 3 đáp án lựa chọn) để kiểm tra nhanh xem người dùng có thật sự học và hiểu bài hay không (chống treo máy lấy giờ).
+${extraContext ? `${extraContext}\n` : ""}
+Hãy tạo đúng 3 câu hỏi ngắn, sắc bén bám đúng nội dung trang web/app và định lượng người dùng vừa học (mỗi câu kèm 3 phương án tham khảo) để kiểm tra nhanh xem người dùng có thật sự học và hiểu bài hay không (chống treo máy lấy giờ).
 BẮT BUỘC trả về JSON hợp lệ:
 {
   "questions": [

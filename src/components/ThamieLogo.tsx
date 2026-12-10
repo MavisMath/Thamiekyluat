@@ -8,12 +8,10 @@ interface ThamieLogoProps {
 }
 
 /**
- * Logo SVG sắc nét kết hợp:
- * - Chiếc Khiên / Két sắt bảo vệ kỷ luật (Caramel ấm & Vàng gold)
- * - Ổ khóa vàng ở tâm
- * - Cánh bướm hồng pastel & ngôi sao vàng đặc trưng của Thamie Mavis
+ * Logo SVG chữ T thanh lịch kết hợp chiếc Khiên Kỷ Luật & Cánh bướm Thamie Mavis
+ * (tông Vàng Mật Ong #E5A93C – Nâu Espresso #3E2723 – Hồng Phấn Dịu #D9777F).
  */
-export function ThamieLogo({ size = 44, className = "" }: ThamieLogoProps) {
+export function ThamieLogo({ size = 38, className = "" }: ThamieLogoProps) {
   return (
     <svg
       width={size}
@@ -25,82 +23,48 @@ export function ThamieLogo({ size = 44, className = "" }: ThamieLogoProps) {
       aria-label="Logo Thamie Kỷ Luật"
     >
       <defs>
-        <linearGradient id="shieldGrad" x1="10" y1="6" x2="54" y2="58" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#C97D4D" />
-          <stop offset="55%" stopColor="#9C5A32" />
-          <stop offset="100%" stopColor="#6E3B1D" />
+        <linearGradient id="tShieldGrad" x1="10" y1="6" x2="54" y2="58" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#9C603B" />
+          <stop offset="60%" stopColor="#6D4026" />
+          <stop offset="100%" stopColor="#3E2723" />
         </linearGradient>
-        <linearGradient id="goldRim" x1="8" y1="6" x2="56" y2="58" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#FDE293" />
-          <stop offset="50%" stopColor="#EAB038" />
-          <stop offset="100%" stopColor="#C48214" />
+        <linearGradient id="tGoldGrad" x1="14" y1="10" x2="50" y2="54" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#FCE29F" />
+          <stop offset="55%" stopColor="#E5A93C" />
+          <stop offset="100%" stopColor="#B87E1E" />
         </linearGradient>
-        <linearGradient id="wingPink" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0%" stopColor="#FFD1DF" />
-          <stop offset="100%" stopColor="#F28BA8" />
+        <linearGradient id="tWingGrad" x1="36" y1="6" x2="60" y2="26" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#FAD2DC" />
+          <stop offset="100%" stopColor="#D9777F" />
         </linearGradient>
       </defs>
 
-      {/* Outer Shield Vault */}
+      {/* Outer Shield */}
       <path
-        d="M32 5L53 13V30.5C53 44.2 44.1 54.6 32 59C19.9 54.6 11 44.2 11 30.5V13L32 5Z"
-        fill="url(#shieldGrad)"
-        stroke="url(#goldRim)"
-        strokeWidth="3.2"
+        d="M32 6L52 13.5V30.5C52 43.8 43.6 54 32 58.5C20.4 54 12 43.8 12 30.5V13.5L32 6Z"
+        fill="url(#tShieldGrad)"
+        stroke="url(#tGoldGrad)"
+        strokeWidth="3"
         strokeLinejoin="round"
       />
 
-      {/* Inner Vault Dial Ring */}
-      <circle
-        cx="32"
-        cy="33"
-        r="14.5"
-        fill="#FFF8EE"
-        fillOpacity="0.13"
-        stroke="#F8D277"
-        strokeWidth="1.6"
-        strokeDasharray="3 2.5"
-      />
-
-      {/* Vault Padlock Shackle */}
+      {/* Stylized Letter T in Honey Gold */}
       <path
-        d="M26.5 29.5V25.5C26.5 22.46 28.96 20 32 20C35.04 20 37.5 22.46 37.5 25.5V29.5"
-        stroke="#FDE293"
-        strokeWidth="3.2"
+        d="M21 23.5H43M32 23.5V45.5"
+        stroke="url(#tGoldGrad)"
+        strokeWidth="5.2"
         strokeLinecap="round"
+        strokeLinejoin="round"
       />
+      <circle cx="32" cy="46" r="2.2" fill="#FCE29F" />
 
-      {/* Vault Padlock Body */}
-      <rect
-        x="23.5"
-        y="29"
-        width="17"
-        height="14"
-        rx="4"
-        fill="url(#goldRim)"
-        stroke="#5C3218"
-        strokeWidth="1.6"
-      />
-
-      {/* Keyhole */}
-      <circle cx="32" cy="34.8" r="2.1" fill="#5C3218" />
-      <path d="M31.1 35.8L30.6 39.2H33.4L32.9 35.8H31.1Z" fill="#5C3218" />
-
-      {/* Thamie Mavis Pastel Butterfly perched on top-right */}
-      <g transform="translate(41, 7) rotate(14)">
-        <ellipse cx="5" cy="6" rx="5.2" ry="3.8" fill="url(#wingPink)" stroke="#9C3F5E" strokeWidth="1" />
-        <ellipse cx="12.5" cy="6" rx="5.2" ry="3.8" fill="url(#wingPink)" stroke="#9C3F5E" strokeWidth="1" />
-        <ellipse cx="6.2" cy="11.2" rx="3.4" ry="2.6" fill="#FDE293" stroke="#9C5A32" strokeWidth="0.9" />
-        <ellipse cx="11.3" cy="11.2" rx="3.4" ry="2.6" fill="#FDE293" stroke="#9C5A32" strokeWidth="0.9" />
-        <rect x="8" y="4.2" width="1.6" height="8.5" rx="0.8" fill="#5C3218" />
-      </g>
-
-      {/* Golden Sparkle Star top-left */}
+      {/* Graceful Slender Butterfly Wing perched on top-right of shield */}
       <path
-        d="M14.5 8.5L15.9 11.9L19.3 13.3L15.9 14.7L14.5 18.1L13.1 14.7L9.7 13.3L13.1 11.9L14.5 8.5Z"
-        fill="#FDE293"
-        stroke="#B87C0E"
-        strokeWidth="0.8"
+        d="M44 16 C48 9, 56 6, 59 10 C61 13, 57 18, 51 19 C54 21, 54 25, 50 26 C47 26, 44 22, 44 17 Z"
+        fill="url(#tWingGrad)"
+        stroke="#8C3B47"
+        strokeWidth="1"
+        strokeLinejoin="round"
       />
     </svg>
   );

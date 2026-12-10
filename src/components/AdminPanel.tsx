@@ -6,15 +6,19 @@ import {
   AlertTriangle,
   Check,
   CheckCircle2,
+  Code2,
+  Copy,
   Crown,
   Flame,
   Loader2,
   Lock,
   Megaphone,
+  Play,
   RefreshCw,
   Save,
   Search,
   Sparkles,
+  Terminal,
   Unlock,
   Users,
 } from "lucide-react";
@@ -48,6 +52,85 @@ export function AdminPanel({ adminEmail }: AdminPanelProps) {
   });
   const [savingBroadcast, setSavingBroadcast] = useState(false);
   const [broadcastSaved, setBroadcastSaved] = useState(false);
+
+  // Technical Debug & API Bridge (moved here exclusively for Admin)
+  const [debugEmail, setDebugEmail] = useState(adminEmail);
+  const [debugOrigin, setDebugOrigin] = useState("https://thamiekyluat.vercel.app");
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [testingApi, setTestingApi] = useState(false);
+  const [apiTestResult, setApiTestResult] = useState<{
+    deviceText?: string;
+    shieldJson?: string;
+    error?: string;
+  } | null>(null);
+
+  // Universal Webhook / Deep Link generator
+  const [whSource, setWhSource] = useState("Thamie Study");
+  const [whTitle, setWhTitle] = useState("Hoàn thành 1 bài học trên Thamie Study");
+  const [whTaskId, setWhTaskId] = useState("study-lesson-01");
+  const [whReturnUrl, setWhReturnUrl] = useState("https://mavisstudy.vercel.app");
+  const [whRewardMinutes, setWhRewardMinutes] = useState(15);
+
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      setDebugOrigin(window.location.origin);
+    }
+  }, []);
+
+  const copyDebugText = async (key: string, text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedKey(key);
+      setTimeout(() => setCopiedKey(null), 1800);
+    } catch {
+      // ignore
+    }
+  };
+
+  const normalizedDebugEmail = (debugEmail || adminEmail).trim().toLowerCase();
+  const shieldStateUrl = `${debugOrigin}/api/v1/shield-state?email=${encodeURIComponent(
+    normalizedDebugEmail
+  )}`;
+  const deviceStatusUrl = `${debugOrigin}/api/v1/device-status?email=${encodeURIComponent(
+    normalizedDebugEmail
+  )}&format=text`;
+  const deepLinkUrl = `${debugOrigin}/connect?source=${encodeURIComponent(
+    whSource
+  )}&taskId=${encodeURIComponent(whTaskId)}&title=${encodeURIComponent(
+    whTitle
+  )}&returnUrl=${encodeURIComponent(whReturnUrl)}&rewardMinutes=${whRewardMinutes}`;
+  const webhookSnippet = `await fetch("${debugOrigin}/api/v1/ecosystem/complete", {\n  method: "POST",\n  headers: {\n    "Content-Type": "application/json",\n    "x-ecosystem-secret": process.env.ECOSYSTEM_SECRET\n  },\n  body: JSON.stringify({\n    email: "${normalizedDebugEmail}",\n    source: "${whSource}",\n    taskId: "${whTaskId}",\n    rewardMinutes: ${whRewardMinutes}\n  })\n});`;
+
+  const handleTestApis = async () => {
+    setTestingApi(true);
+    setApiTestResult(null);
+    try {
+      const [textRes, jsonRes] = await Promise.all([
+        fetch(
+          `/api/v1/device-status?email=${encodeURIComponent(
+            normalizedDebugEmail
+          )}&format=text`,
+          { cache: "no-store" }
+        ),
+        fetch(
+          `/api/v1/shield-state?email=${encodeURIComponent(normalizedDebugEmail)}`,
+          { cache: "no-store" }
+        ),
+      ]);
+      const deviceText = await textRes.text();
+      const shieldData = await jsonRes.json();
+      setApiTestResult({
+        deviceText,
+        shieldJson: JSON.stringify(shieldData, null, 2),
+      });
+    } catch (err) {
+      setApiTestResult({
+        error: err instanceof Error ? err.message : "Lỗi gọi API kiểm tra.",
+      });
+    } finally {
+      setTestingApi(false);
+    }
+  };
 
   const loadData = useCallback(async () => {
     setLoadingUsers(true);
@@ -463,6 +546,219 @@ export function AdminPanel({ adminEmail }: AdminPanelProps) {
             </table>
           </div>
         )}
+      </section>
+
+      {/* 4. ADMIN TECHNICAL DEBUG, API TESTER & UNIVERSAL WEBHOOK GENERATOR */}
+      <section className="thamie-card p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Terminal className="w-5 h-5 text-[#985A35] dark:text-[#FCE29F]" />
+            <h2 className="text-base font-black text-[#2D241E] dark:text-[#F6F4EF]">
+              Công cụ Kỹ thuật & API Bridge (Chỉ Admin)
+            </h2>
+          </div>
+          <span className="text-[11px] font-extrabold px-2.5 py-0.5 rounded-full bg-amber-100/80 dark:bg-amber-500/20 text-amber-900 dark:text-amber-200">
+            Hub-and-Spoke Debug
+          </span>
+        </div>
+
+        {/* Email selector + Live API Test */}
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5 items-end">
+          <div className="md:col-span-8 space-y-1">
+            <label className="text-[11px] font-extrabold uppercase tracking-wider text-[#665448] dark:text-[#C8CEDB]">
+              Email cần kiểm tra trạng thái Két & Lá Chắn
+            </label>
+            <input
+              type="email"
+              value={debugEmail}
+              onChange={(e) => setDebugEmail(e.target.value)}
+              placeholder="email@example.com"
+              className="w-full rounded-xl border border-black/15 dark:border-white/15 bg-white/80 dark:bg-black/25 px-3.5 py-2 text-xs sm:text-sm font-semibold"
+            />
+          </div>
+          <button
+            type="button"
+            onClick={handleTestApis}
+            disabled={testingApi}
+            className="md:col-span-4 btn-3d btn-3d-caramel py-2 text-xs sm:text-sm"
+          >
+            {testingApi ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              <Play className="w-4 h-4" />
+            )}
+            <span>Test API ngay</span>
+          </button>
+        </div>
+
+        {/* Endpoint URLs */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          <div className="p-3 rounded-2xl bg-white/60 dark:bg-black/25 border border-black/10 dark:border-white/10 space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-black text-[#665448] dark:text-[#C8CEDB]">
+                Shield State API (Chrome Extension JSON)
+              </span>
+              <button
+                type="button"
+                onClick={() => copyDebugText("shield", shieldStateUrl)}
+                className="inline-flex items-center gap-1 text-[11px] font-extrabold text-[#985A35] dark:text-[#FCE29F] cursor-pointer"
+              >
+                {copiedKey === "shield" ? (
+                  <Check className="w-3.5 h-3.5" />
+                ) : (
+                  <Copy className="w-3.5 h-3.5" />
+                )}
+                <span>{copiedKey === "shield" ? "Đã copy" : "Copy"}</span>
+              </button>
+            </div>
+            <p className="text-[11px] font-mono break-all text-[#2D241E] dark:text-[#E8EDF5]">
+              {shieldStateUrl}
+            </p>
+          </div>
+
+          <div className="p-3 rounded-2xl bg-white/60 dark:bg-black/25 border border-black/10 dark:border-white/10 space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-black text-[#665448] dark:text-[#C8CEDB]">
+                Device Status API (iOS Shortcuts / MacroDroid Text)
+              </span>
+              <button
+                type="button"
+                onClick={() => copyDebugText("device", deviceStatusUrl)}
+                className="inline-flex items-center gap-1 text-[11px] font-extrabold text-[#985A35] dark:text-[#FCE29F] cursor-pointer"
+              >
+                {copiedKey === "device" ? (
+                  <Check className="w-3.5 h-3.5" />
+                ) : (
+                  <Copy className="w-3.5 h-3.5" />
+                )}
+                <span>{copiedKey === "device" ? "Đã copy" : "Copy"}</span>
+              </button>
+            </div>
+            <p className="text-[11px] font-mono break-all text-[#2D241E] dark:text-[#E8EDF5]">
+              {deviceStatusUrl}
+            </p>
+          </div>
+        </div>
+
+        {/* Live API Test Result */}
+        {apiTestResult && (
+          <div className="p-3.5 rounded-2xl bg-[#1E1A17] text-[#F5EFE6] text-xs font-mono space-y-2 overflow-x-auto">
+            {apiTestResult.error ? (
+              <p className="text-rose-300">Error: {apiTestResult.error}</p>
+            ) : (
+              <>
+                <p>
+                  <span className="text-amber-300">device-status (text):</span>{" "}
+                  <strong className="px-2 py-0.5 rounded bg-white/10">
+                    {apiTestResult.deviceText}
+                  </strong>
+                </p>
+                <div>
+                  <p className="text-amber-300 mb-1">shield-state (json):</p>
+                  <pre className="text-[11px] leading-relaxed whitespace-pre-wrap">
+                    {apiTestResult.shieldJson}
+                  </pre>
+                </div>
+              </>
+            )}
+          </div>
+        )}
+
+        {/* Universal Webhook & Deep Link Generator */}
+        <div className="pt-3 border-t border-black/10 dark:border-white/10 space-y-3">
+          <div className="flex items-center gap-2">
+            <Code2 className="w-4 h-4 text-[#985A35] dark:text-[#FCE29F]" />
+            <h3 className="text-sm font-black text-[#2D241E] dark:text-[#F6F4EF]">
+              Tạo kết nối App Vệ Tinh (Deep Link & Universal Webhook)
+            </h3>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2">
+            <input
+              type="text"
+              value={whSource}
+              onChange={(e) => setWhSource(e.target.value)}
+              placeholder="Tên App (Thamie Study)"
+              className="rounded-xl border border-black/15 dark:border-white/15 bg-white/80 dark:bg-black/25 px-3 py-2 text-xs font-semibold"
+            />
+            <input
+              type="text"
+              value={whTaskId}
+              onChange={(e) => setWhTaskId(e.target.value)}
+              placeholder="taskId"
+              className="rounded-xl border border-black/15 dark:border-white/15 bg-white/80 dark:bg-black/25 px-3 py-2 text-xs font-semibold"
+            />
+            <input
+              type="text"
+              value={whTitle}
+              onChange={(e) => setWhTitle(e.target.value)}
+              placeholder="Tiêu đề cam kết"
+              className="rounded-xl border border-black/15 dark:border-white/15 bg-white/80 dark:bg-black/25 px-3 py-2 text-xs font-semibold"
+            />
+            <input
+              type="text"
+              value={whReturnUrl}
+              onChange={(e) => setWhReturnUrl(e.target.value)}
+              placeholder="returnUrl"
+              className="rounded-xl border border-black/15 dark:border-white/15 bg-white/80 dark:bg-black/25 px-3 py-2 text-xs font-semibold"
+            />
+            <input
+              type="number"
+              min={5}
+              max={120}
+              value={whRewardMinutes}
+              onChange={(e) => setWhRewardMinutes(Number(e.target.value) || 15)}
+              placeholder="Phút thưởng"
+              className="rounded-xl border border-black/15 dark:border-white/15 bg-white/80 dark:bg-black/25 px-3 py-2 text-xs font-semibold"
+            />
+          </div>
+
+          <div className="space-y-2">
+            <div className="p-3 rounded-xl bg-white/60 dark:bg-black/25 border border-black/10 dark:border-white/10">
+              <div className="flex items-center justify-between mb-1">
+                <span className="text-[11px] font-extrabold text-[#665448] dark:text-[#C8CEDB]">
+                  1. Deep Link gửi cam kết (/connect)
+                </span>
+                <button
+                  type="button"
+                  onClick={() => copyDebugText("deeplink", deepLinkUrl)}
+                  className="inline-flex items-center gap-1 text-[11px] font-extrabold text-[#985A35] dark:text-[#FCE29F] cursor-pointer"
+                >
+                  {copiedKey === "deeplink" ? (
+                    <Check className="w-3.5 h-3.5" />
+                  ) : (
+                    <Copy className="w-3.5 h-3.5" />
+                  )}
+                  <span>{copiedKey === "deeplink" ? "Đã copy" : "Copy Link"}</span>
+                </button>
+              </div>
+              <p className="text-[11px] font-mono break-all">{deepLinkUrl}</p>
+            </div>
+
+            <div className="p-3 rounded-xl bg-[#1E1A17] text-[#F5EFE6]">
+              <div className="flex items-center justify-between mb-1.5">
+                <span className="text-[11px] font-extrabold text-amber-300">
+                  2. Webhook báo hoàn thành (POST /api/v1/ecosystem/complete)
+                </span>
+                <button
+                  type="button"
+                  onClick={() => copyDebugText("webhook", webhookSnippet)}
+                  className="inline-flex items-center gap-1 text-[11px] font-extrabold text-amber-300 cursor-pointer"
+                >
+                  {copiedKey === "webhook" ? (
+                    <Check className="w-3.5 h-3.5" />
+                  ) : (
+                    <Copy className="w-3.5 h-3.5" />
+                  )}
+                  <span>{copiedKey === "webhook" ? "Đã copy" : "Copy Code"}</span>
+                </button>
+              </div>
+              <pre className="text-[11px] font-mono overflow-x-auto leading-relaxed">
+                {webhookSnippet}
+              </pre>
+            </div>
+          </div>
+        </div>
       </section>
     </div>
   );

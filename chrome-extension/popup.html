@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Thamie Kỷ Luật</title>
+    <style>
+      * {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+      }
+      body {
+        width: 300px;
+        background: #fffbf5;
+        color: #3e2723;
+        font-family: "Nunito", "Segoe UI", system-ui, -apple-system, sans-serif;
+        padding: 16px;
+        text-align: center;
+      }
+      .top-bar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        margin-bottom: 12px;
+      }
+      .brand {
+        font-size: 13px;
+        font-weight: 900;
+        color: #5c4033;
+      }
+      .server-chip {
+        font-size: 10px;
+        font-weight: 800;
+        padding: 3px 8px;
+        border-radius: 999px;
+        background: #f3e6d8;
+        color: #7c5643;
+      }
+      .server-local {
+        background: #e3f2fd;
+        color: #1565c0;
+      }
+      .status-pill {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        padding: 7px 16px;
+        border-radius: 999px;
+        font-size: 13px;
+        font-weight: 900;
+        margin-bottom: 8px;
+      }
+      .status-locked {
+        background: #fce8ea;
+        color: #a63d47;
+        border: 1.5px solid #f2c6cb;
+      }
+      .status-unlocked {
+        background: #fdf0cc;
+        color: #8f5c0c;
+        border: 1.5px solid #f1d48a;
+      }
+      .email-text {
+        font-size: 11px;
+        font-weight: 700;
+        color: #7c5643;
+        margin-bottom: 8px;
+        word-break: break-all;
+      }
+      .info-text {
+        font-size: 14px;
+        font-weight: 800;
+        color: #3e2723;
+        margin-bottom: 12px;
+      }
+      .domains-box {
+        background: #ffffff;
+        border: 1px solid #ead8c7;
+        border-radius: 14px;
+        padding: 10px;
+        margin-bottom: 14px;
+        text-align: left;
+      }
+      .domains-label {
+        font-size: 10px;
+        font-weight: 800;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        color: #8d6e63;
+        margin-bottom: 6px;
+      }
+      .domains-list {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 5px;
+      }
+      .domain-tag {
+        font-size: 11px;
+        font-weight: 700;
+        padding: 3px 8px;
+        border-radius: 999px;
+        background: #f8eee5;
+        color: #3e2723;
+      }
+      .btn-main {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 100%;
+        padding: 11px 14px;
+        border-radius: 14px;
+        background: #e5a93c;
+        color: #3e2723;
+        font-size: 13px;
+        font-weight: 900;
+        text-decoration: none;
+        border: 1.5px solid #c4881f;
+        border-bottom-width: 3.5px;
+      }
+      .btn-main:hover {
+        filter: brightness(1.04);
+      }
+      .hidden {
+        display: none;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="top-bar">
+      <span class="brand">🛡️ Thamie Kỷ Luật</span>
+      <span id="serverChip" class="server-chip">vercel</span>
+    </div>
+
+    <!-- Not logged in state -->
+    <div id="loggedOutView" class="hidden">
+      <a
+        id="loginLink"
+        class="btn-main"
+        href="https://thamiekyluat.vercel.app"
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        Đăng nhập để kích hoạt
+      </a>
+    </div>
+
+    <!-- Logged in state -->
+    <div id="loggedInView" class="hidden">
+      <div id="statusPill" class="status-pill status-locked">LOCKED</div>
+      <div id="emailText" class="email-text"></div>
+      <div id="infoText" class="info-text">Đang tải...</div>
+
+      <div class="domains-box">
+        <div class="domains-label">Đang chặn khi khóa</div>
+        <div id="domainsList" class="domains-list"></div>
+      </div>
+
+      <a
+        id="openAppLink"
+        class="btn-main"
+        href="https://thamiekyluat.vercel.app"
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        Mở Thamie Kỷ Luật
+      </a>
+    </div>
+
+    <script src="popup.js"></script>
+  </body>
+</html>

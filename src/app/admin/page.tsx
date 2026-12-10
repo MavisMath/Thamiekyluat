@@ -12,7 +12,7 @@ import {
 import type { User } from "firebase/auth";
 import { ThamieLogo } from "@/components/ThamieLogo";
 import {
-  detectTimeOfDay,
+  detectTimeOfDayFromDate,
   MeadowBackdrop,
   type SkyTimeOfDay,
 } from "@/components/MeadowBackdrop";
@@ -32,18 +32,25 @@ export default function AdminPage() {
   const [activeSky, setActiveSky] = useState<SkyTimeOfDay>("noon");
 
   useEffect(() => {
-    const sky = detectTimeOfDay(new Date().getHours());
-    setActiveSky(sky);
-    document.documentElement.classList.toggle(
-      "dark",
-      sky === "twilight" || sky === "night"
-    );
+    const syncSky = () => {
+      const sky = detectTimeOfDayFromDate(new Date());
+      setActiveSky(sky);
+      document.documentElement.classList.toggle(
+        "dark",
+        sky === "twilight" || sky === "night"
+      );
+    };
+    syncSky();
+    const interval = setInterval(syncSky, 60 * 1000);
 
     const unsub = subscribeAuthState((u) => {
       setUser(u);
       setAuthReady(true);
     });
-    return () => unsub();
+    return () => {
+      clearInterval(interval);
+      unsub();
+    };
   }, []);
 
   const isAdmin = isAdminEmail(user?.email);

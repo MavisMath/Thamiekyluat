@@ -11,9 +11,11 @@ import {
   EyeOff,
   KeyRound,
   Loader2,
+  Lock,
   LogIn,
   LogOut,
   Mail,
+  RotateCcw,
   ShieldCheck,
   Sparkles,
   SunMedium,
@@ -25,13 +27,14 @@ import {
 import type { User } from "firebase/auth";
 import { isAdminEmail } from "@/lib/admin";
 import {
+  hashParentPin,
   isFirebaseConfigured,
   signInWithEmail,
   signInWithGooglePopup,
   signOutFirebase,
   signUpWithEmail,
 } from "@/lib/firebase";
-import { ModeratorPersona } from "@/types/discipline";
+import { DisciplineProfile, ModeratorPersona } from "@/types/discipline";
 import { PERSONA_META } from "@/lib/mock-data";
 import { SKY_LABELS, type SkyTimeOfDay } from "@/components/MeadowBackdrop";
 
@@ -44,12 +47,16 @@ interface AuthMenuProps {
   soundEnabled: boolean;
   mascotVisible: boolean;
   skyPreference: SkyTimeOfDay | "auto";
+  isVaultLocked: boolean;
+  profile: DisciplineProfile | null;
+  fallbackParentPin: string;
   onChangePersona: (p: ModeratorPersona) => void;
   onSaveGeminiKey: (key: string) => void;
   onToggleEffects: () => void;
   onToggleSound: () => void;
   onToggleMascot: () => void;
   onChangeSkyPreference: (sky: SkyTimeOfDay | "auto") => void;
+  onResetProfile: () => void;
 }
 
 const PERSONA_LIST: ModeratorPersona[] = [
@@ -76,12 +83,16 @@ export function AuthMenu({
   soundEnabled,
   mascotVisible,
   skyPreference,
+  isVaultLocked,
+  profile,
+  fallbackParentPin,
   onChangePersona,
   onSaveGeminiKey,
   onToggleEffects,
   onToggleSound,
   onToggleMascot,
   onChangeSkyPreference,
+  onResetProfile,
 }: AuthMenuProps) {
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [authModalOpen, setAuthModalOpen] = useState(false);
@@ -95,6 +106,50 @@ export function AuthMenu({
   const [keyDraft, setKeyDraft] = useState(geminiApiKey);
   const [showKey, setShowKey] = useState(false);
   const [keySaved, setKeySaved] = useState(false);
+
+  // Anti-bypass Parent PIN gate when resetting profile while LOCKED
+  const [showResetPinModal, setShowResetPinModal] = useState(false);
+  const [resetPinInput, setResetPinInput] = useState("");
+  const [resetPinError, setResetPinError] = useState<string | null>(null);
+
+  const isParentRole = profile?.role === "parent";
+
+  const handleResetProfileClick = () => {
+    if (!isVaultLocked) {
+      setDropdownOpen(false);
+      onResetProfile();
+      return;
+    }
+    if (isParentRole) {
+      setDropdownOpen(false);
+      setResetPinInput("");
+      setResetPinError(null);
+      setShowResetPinModal(true);
+    }
+  };
+
+  const handleVerifyResetPin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setResetPinError(null);
+    const entered = resetPinInput.trim();
+    if (!/^\d{6}$/.test(entered)) {
+      setResetPinError("Vui lòng nhập đủ 6 chữ số mã PIN bố mẹ.");
+      return;
+    }
+    if (profile?.parentPinHash) {
+      const hashed = await hashParentPin(entered);
+      if (hashed === profile.parentPinHash) {
+        setShowResetPinModal(false);
+        onResetProfile();
+        return;
+      }
+    } else if (entered.startsWith(fallbackParentPin)) {
+      setShowResetPinModal(false);
+      onResetProfile();
+      return;
+    }
+    setResetPinError("Mã PIN 6 số chưa đúng!");
+  };
 
   const menuRef = useRef<HTMLDivElement>(null);
 
@@ -191,9 +246,9 @@ export function AuthMenu({
         </span>
       </button>
 
-      {/* Consolidated Glassmorphism Avatar Dropdown */}
+      {/* Consolidated Glassmorphism Avatar Dropdown (high opacity to prevent text bleed-through) */}
       {dropdownOpen && (
-        <div className="absolute right-0 mt-2.5 w-80 sm:w-88 rounded-2xl glass-strong p-3.5 z-50 space-y-3.5 max-h-[82vh] overflow-y-auto">
+        <div className="absolute right-0 mt-2.5 w-80 sm:w-88 rounded-2xl bg-white/95 dark:bg-[#24201C]/95 backdrop-blur-2xl border border-white/80 dark:border-[#F5EFE6]/15 shadow-2xl p-3.5 z-50 space-y-3.5 max-h-[82vh] overflow-y-auto text-[#3E2723] dark:text-[#F5EFE6]">
           {/* Section 1: Account / Cloud Sync */}
           <div className="flex items-center justify-between gap-2 pb-3 border-b border-black/10 dark:border-white/10">
             <div className="min-w-0">
@@ -359,6 +414,33 @@ export function AuthMenu({
                   {mascotVisible ? "Hiện" : "Ẩn"}
                 </span>
               </button>
+
+              <button
+                type="button"
+                disabled={isVaultLocked && !isParentRole}
+                onClick={handleResetProfileClick}
+                className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-bold ${
+                  isVaultLocked && !isParentRole
+                    ? "bg-black/5 dark:bg-white/5 opacity-55 cursor-not-allowed text-[#6D4C41] dark:text-[#A89C90]"
+                    : "bg-white/55 dark:bg-white/5 hover:bg-white/80 dark:hover:bg-white/10 text-[#8D5434] dark:text-[#E5A93C] cursor-pointer"
+                }`}
+              >
+                <span className="inline-flex items-center gap-2">
+                  {isVaultLocked ? (
+                    <Lock className="w-3.5 h-3.5 text-[#D9777F]" />
+                  ) : (
+                    <RotateCcw className="w-3.5 h-3.5" />
+                  )}
+                  Đặt lại Hồ sơ Kỷ luật
+                </span>
+                <span className="text-[10px]">
+                  {isVaultLocked
+                    ? isParentRole
+                      ? "Cần PIN"
+                      : "Đang khóa"
+                    : "→"}
+                </span>
+              </button>
             </div>
           </div>
 
@@ -393,6 +475,50 @@ export function AuthMenu({
               </button>
             </div>
           </form>
+        </div>
+      )}
+
+      {/* Parent PIN Modal for resetting profile while Vault is LOCKED */}
+      {showResetPinModal && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white/95 dark:bg-[#24201C]/95 backdrop-blur-2xl rounded-3xl border border-white/80 dark:border-[#F5EFE6]/15 shadow-2xl max-w-sm w-full p-5 space-y-4 text-[#3E2723] dark:text-[#F5EFE6]">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-black flex items-center gap-1.5">
+                <KeyRound className="w-4 h-4 text-[#E5A93C]" />
+                Xác thực PIN 6 số của bố mẹ
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowResetPinModal(false)}
+                className="p-1 rounded-lg cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <form onSubmit={handleVerifyResetPin} className="space-y-3">
+              <input
+                type="password"
+                inputMode="numeric"
+                maxLength={6}
+                autoFocus
+                value={resetPinInput}
+                onChange={(e) =>
+                  setResetPinInput(e.target.value.replace(/\D/g, "").slice(0, 6))
+                }
+                placeholder="Nhập mã PIN 6 số..."
+                className="w-full rounded-xl border border-black/15 dark:border-white/15 bg-white/90 dark:bg-black/30 px-3 py-2.5 text-center text-lg font-mono font-black tracking-[0.3em]"
+              />
+              {resetPinError && (
+                <p className="text-xs font-bold text-rose-600">{resetPinError}</p>
+              )}
+              <button
+                type="submit"
+                className="btn-3d btn-3d-gold w-full py-2.5 text-xs"
+              >
+                Mở khóa đặt lại Hồ sơ
+              </button>
+            </form>
+          </div>
         </div>
       )}
 

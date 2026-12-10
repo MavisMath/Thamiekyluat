@@ -21,6 +21,7 @@ import {
 } from "firebase/firestore";
 import type {
   Commitment,
+  DisciplineProfile,
   EmergencyLog,
   ModeratorPersona,
   OperationMode,
@@ -122,6 +123,253 @@ export async function signInWithGooglePopup(): Promise<User> {
   const provider = new GoogleAuthProvider();
   const cred = await signInWithPopup(services.auth, provider);
   return cred.user;
+}
+
+export interface GoogleCalendarEventItem {
+  id: string;
+  summary: string;
+  startIso: string;
+  endIso: string;
+  startLabel: string;
+  endLabel: string;
+  dateLabel?: string;
+  durationMinutes: number;
+  isAllDay: boolean;
+}
+
+const GCAL_TOKEN_KEY = "thamie_gcal_access_token";
+const GCAL_TOKEN_EXP_KEY = "thamie_gcal_token_exp";
+const GOOGLE_CALENDAR_CLIENT_ID =
+  process.env.NEXT_PUBLIC_GOOGLE_CALENDAR_CLIENT_ID?.trim() || "";
+
+interface GisTokenResponse {
+  access_token?: string;
+  expires_in?: number;
+  error?: string;
+  error_description?: string;
+}
+
+interface GisWindow {
+  google?: {
+    accounts?: {
+      oauth2?: {
+        initTokenClient: (config: {
+          client_id: string;
+          scope: string;
+          callback: (resp: GisTokenResponse) => void;
+          error_callback?: (err: { type?: string }) => void;
+        }) => { requestAccessToken: (override?: { prompt?: string }) => void };
+      };
+    };
+  };
+}
+
+function loadGisScript(): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (typeof window === "undefined") {
+      reject(new Error("Chỉ hỗ trợ kết nối Google Lịch trên trình duyệt."));
+      return;
+    }
+    const gWin = window as unknown as GisWindow;
+    if (gWin.google?.accounts?.oauth2) {
+      resolve();
+      return;
+    }
+    const existing = document.querySelector<HTMLScriptElement>(
+      'script[src="https://accounts.google.com/gsi/client"]'
+    );
+    if (existing) {
+      existing.addEventListener("load", () => resolve(), { once: true });
+      existing.addEventListener(
+        "error",
+        () => reject(new Error("Không tải được thư viện Google Identity Services.")),
+        { once: true }
+      );
+      return;
+    }
+    const script = document.createElement("script");
+    script.src = "https://accounts.google.com/gsi/client";
+    script.async = true;
+    script.defer = true;
+    script.onload = () => resolve();
+    script.onerror = () =>
+      reject(new Error("Không tải được thư viện Google Identity Services."));
+    document.head.appendChild(script);
+  });
+}
+
+async function requestCalendarTokenViaGis(
+  clientId: string,
+  forceConsent: boolean
+): Promise<string> {
+  await loadGisScript();
+  const gWin = window as unknown as GisWindow;
+  const oauth2 = gWin.google?.accounts?.oauth2;
+  if (!oauth2) {
+    throw new Error("Google Identity Services chưa sẵn sàng, hãy thử lại.");
+  }
+
+  return new Promise<string>((resolve, reject) => {
+    const client = oauth2.initTokenClient({
+      client_id: clientId,
+      scope: "https://www.googleapis.com/auth/calendar.readonly",
+      callback: (resp) => {
+        if (resp.error || !resp.access_token) {
+          reject(
+            new Error(
+              resp.error === "access_denied"
+                ? "Bạn chưa cấp quyền xem Google Lịch. Hãy bấm Thử lại và chọn Cho phép."
+                : "Không lấy được quyền đọc Google Lịch. Vui lòng thử lại."
+            )
+          );
+          return;
+        }
+        const ttlMs = Math.max(60, Number(resp.expires_in || 3000) - 120) * 1000;
+        window.sessionStorage.setItem(GCAL_TOKEN_KEY, resp.access_token);
+        window.sessionStorage.setItem(
+          GCAL_TOKEN_EXP_KEY,
+          String(Date.now() + ttlMs)
+        );
+        resolve(resp.access_token);
+      },
+      error_callback: (err) => {
+        if (err?.type === "popup_closed") {
+          reject(new Error("Bạn đã đóng cửa sổ cấp quyền Google Lịch."));
+        } else if (err?.type === "popup_failed_to_open") {
+          reject(
+            new Error(
+              "Trình duyệt đang chặn cửa sổ bật lên — hãy cho phép popup rồi thử lại."
+            )
+          );
+        } else {
+          reject(new Error("Không thể mở cửa sổ kết nối Google Lịch."));
+        }
+      },
+    });
+    client.requestAccessToken({ prompt: forceConsent ? "consent" : "" });
+  });
+}
+
+export async function requestGoogleCalendarAccessToken(
+  forceRefresh = false
+): Promise<string> {
+  if (typeof window !== "undefined" && !forceRefresh) {
+    const cachedToken = window.sessionStorage.getItem(GCAL_TOKEN_KEY);
+    const cachedExp = Number(
+      window.sessionStorage.getItem(GCAL_TOKEN_EXP_KEY) || "0"
+    );
+    if (cachedToken && cachedExp > Date.now() + 60 * 1000) {
+      return cachedToken;
+    }
+  }
+
+  // Dedicated Google Calendar OAuth 2.0 Web Client ID (GIS) — completely isolated from Firebase Auth
+  if (GOOGLE_CALENDAR_CLIENT_ID) {
+    return requestCalendarTokenViaGis(GOOGLE_CALENDAR_CLIENT_ID, forceRefresh);
+  }
+
+  throw new Error(
+    "Chưa cấu hình NEXT_PUBLIC_GOOGLE_CALENDAR_CLIENT_ID — hãy dùng tab 'Dán link lịch (.ics)' ngay bên cạnh nhé!"
+  );
+}
+
+function formatTimeVN(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "00:00";
+  return new Intl.DateTimeFormat("vi-VN", {
+    timeZone: "Asia/Ho_Chi_Minh",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).format(d);
+}
+
+export async function fetchTodayGoogleCalendarEvents(
+  forceReauth = false
+): Promise<GoogleCalendarEventItem[]> {
+  let token = await requestGoogleCalendarAccessToken(forceReauth);
+
+  const todayVN = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Ho_Chi_Minh",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
+
+  const timeMin = `${todayVN}T00:00:00+07:00`;
+  const timeMax = `${todayVN}T23:59:59+07:00`;
+  const endpoint = `https://www.googleapis.com/calendar/v3/calendars/primary/events?timeMin=${encodeURIComponent(
+    timeMin
+  )}&timeMax=${encodeURIComponent(
+    timeMax
+  )}&singleEvents=true&orderBy=startTime`;
+
+  let res = await fetch(endpoint, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+
+  if (res.status === 401 && !forceReauth) {
+    if (typeof window !== "undefined") {
+      window.sessionStorage.removeItem(GCAL_TOKEN_KEY);
+      window.sessionStorage.removeItem(GCAL_TOKEN_EXP_KEY);
+    }
+    token = await requestGoogleCalendarAccessToken(true);
+    res = await fetch(endpoint, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+  }
+
+  if (!res.ok) {
+    if (res.status === 403) {
+      throw new Error(
+        "Chưa bật Google Calendar API hoặc bạn chưa cấp quyền xem lịch — hãy bấm Thử lại và chọn Cho phép."
+      );
+    }
+    throw new Error(
+      "Không tải được sự kiện Google Lịch hôm nay. Vui lòng thử lại sau."
+    );
+  }
+
+  const data = (await res.json()) as {
+    items?: Array<{
+      id?: string;
+      summary?: string;
+      status?: string;
+      start?: { dateTime?: string; date?: string };
+      end?: { dateTime?: string; date?: string };
+    }>;
+  };
+
+  const items = Array.isArray(data.items) ? data.items : [];
+  return items
+    .filter(
+      (item) =>
+        item.status !== "cancelled" && (item.start?.dateTime || item.start?.date)
+    )
+    .map((item, idx) => {
+      const isAllDay = Boolean(!item.start?.dateTime && item.start?.date);
+      const startIso =
+        item.start?.dateTime || `${item.start?.date || todayVN}T08:00:00+07:00`;
+      const endIso =
+        item.end?.dateTime || `${item.start?.date || todayVN}T22:00:00+07:00`;
+      const startMs = Date.parse(startIso);
+      const endMs = Date.parse(endIso);
+      const durationMinutes =
+        !Number.isNaN(startMs) && !Number.isNaN(endMs) && endMs > startMs
+          ? Math.max(5, Math.round((endMs - startMs) / 60000))
+          : 60;
+
+      return {
+        id: item.id || `gcal-${idx}`,
+        summary: (item.summary || "Sự kiện không tiêu đề").trim(),
+        startIso,
+        endIso,
+        startLabel: isAllDay ? "Cả ngày" : formatTimeVN(startIso),
+        endLabel: isAllDay ? "" : formatTimeVN(endIso),
+        durationMinutes,
+        isAllDay,
+      };
+    });
 }
 
 export async function signInWithEmail(
@@ -393,6 +641,183 @@ export async function saveSystemBroadcast(
     },
     { merge: true }
   );
+}
+
+export const DEFAULT_BLOCKED_TARGETS = [
+  "facebook.com",
+  "tiktok.com",
+  "youtube.com",
+  "instagram.com",
+];
+
+/**
+ * Băm mã PIN 6 số của Phụ huynh bằng SHA-256 (Web Crypto API) để lưu an toàn lên Firestore.
+ */
+export async function hashParentPin(pin: string): Promise<string> {
+  const clean = pin.trim();
+  if (typeof window !== "undefined" && window.crypto?.subtle) {
+    const encoded = new TextEncoder().encode(`thamie_pin_v1:${clean}`);
+    const digest = await window.crypto.subtle.digest("SHA-256", encoded);
+    return Array.from(new Uint8Array(digest))
+      .map((b) => b.toString(16).padStart(2, "0"))
+      .join("");
+  }
+  return `pin_${clean.length}_${btoa(clean)}`;
+}
+
+/**
+ * Đọc Hồ sơ Kỷ luật từ Firestore collection `discipline_profiles/{email}`.
+ */
+export async function loadDisciplineProfile(
+  emailRaw: string
+): Promise<DisciplineProfile | null> {
+  const email = emailRaw.trim().toLowerCase();
+  if (!email) return null;
+  const services = getFirebaseServices();
+  if (!services) return null;
+  try {
+    const snap = await getDoc(doc(services.db, "discipline_profiles", email));
+    if (!snap.exists()) return null;
+    return snap.data() as DisciplineProfile;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Lưu Hồ sơ Kỷ luật lên Firestore collection `discipline_profiles/{email}`.
+ */
+export async function saveDisciplineProfile(
+  emailRaw: string,
+  profile: DisciplineProfile
+): Promise<void> {
+  const email = emailRaw.trim().toLowerCase();
+  if (!email) return;
+  const services = getFirebaseServices();
+  if (!services) return;
+  try {
+    await setDoc(
+      doc(services.db, "discipline_profiles", email),
+      {
+        ...profile,
+        email,
+        updatedAt: new Date().toISOString(),
+      },
+      { merge: true }
+    );
+  } catch {
+    // Gracefully ignore network/rule errors
+  }
+}
+
+/**
+ * Ghi `activeReward = { target, expiresAt }` lên Firestore `discipline_states/{email}`
+ * để các thiết bị / Chrome Extension tự động tạm mở khóa đúng phần thưởng trong đúng số phút.
+ */
+export async function saveActiveRewardToCloud(
+  emailRaw: string,
+  activeReward: { target: string; title: string; expiresAt: number } | null
+): Promise<void> {
+  const email = emailRaw.trim().toLowerCase();
+  if (!email) return;
+  const services = getFirebaseServices();
+  if (!services) return;
+  try {
+    await setDoc(
+      doc(services.db, "discipline_states", email),
+      {
+        email,
+        activeReward,
+        rewardUnlockUntil: activeReward ? activeReward.expiresAt : null,
+        updatedAt: new Date().toISOString(),
+      },
+      { merge: true }
+    );
+  } catch {
+    // Gracefully ignore network/rule errors
+  }
+}
+
+/**
+ * Hub-and-Spoke Client Upsert: Ghi trực tiếp cam kết từ trang /connect vào Firestore
+ * collection `commitments` và đảm bảo `discipline_states/{email}` đã khởi tạo.
+ */
+export async function upsertHubCommitmentFromClient(input: {
+  email: string;
+  source: string;
+  taskId: string;
+  title: string;
+  dueDate: string;
+  returnUrl: string;
+  rewardMinutes: number;
+  rewardLabel?: string;
+  status?: "pending" | "locked_pending";
+  lockedAt?: number;
+  calendarEventId?: string;
+  scheduledStart?: string;
+  scheduledEnd?: string;
+  durationMinutes?: number;
+}): Promise<{ id: string }> {
+  const email = input.email.trim().toLowerCase();
+  const safe = (s: string) =>
+    s
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9._-]+/g, "_")
+      .slice(0, 60);
+  const docId = `${safe(email)}__${safe(input.source || "tu_tao")}__${safe(
+    input.taskId || "task"
+  )}`;
+  const nowIso = new Date().toISOString();
+
+  const services = getFirebaseServices();
+  if (services) {
+    await setDoc(
+      doc(services.db, "commitments", docId),
+      {
+        id: docId,
+        email,
+        source: input.source || "Tự tạo",
+        taskId: input.taskId,
+        title: input.title,
+        dueDate: input.dueDate,
+        returnUrl: input.returnUrl,
+        rewardMinutes: input.rewardMinutes,
+        rewardLabel: input.rewardLabel || `+${input.rewardMinutes}p`,
+        status: input.status || "pending",
+        lockedAt: input.lockedAt || Date.now(),
+        ...(input.calendarEventId ? { calendarEventId: input.calendarEventId } : {}),
+        ...(input.scheduledStart ? { scheduledStart: input.scheduledStart } : {}),
+        ...(input.scheduledEnd ? { scheduledEnd: input.scheduledEnd } : {}),
+        ...(typeof input.durationMinutes === "number"
+          ? { durationMinutes: input.durationMinutes }
+          : {}),
+        createdAt: nowIso,
+        completedAt: null,
+      },
+      { merge: true }
+    );
+
+    // Ensure discipline_states/{email} exists and clear any expired lock
+    const stateRef = doc(services.db, "discipline_states", email);
+    const stateSnap = await getDoc(stateRef);
+    if (!stateSnap.exists()) {
+      await setDoc(stateRef, {
+        email,
+        timeBankMinutes: 0,
+        rewardUnlockUntil: null,
+        loanExpiresAt: null,
+        disciplineDebt: 0,
+        lastHeartbeatAt: null,
+        tamperLogs: [],
+        updatedAt: nowIso,
+      });
+    } else {
+      await setDoc(stateRef, { updatedAt: nowIso }, { merge: true });
+    }
+  }
+
+  return { id: docId };
 }
 
 /**

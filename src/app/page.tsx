@@ -2,55 +2,66 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import {
-  Camera,
+  Gift,
+  HelpCircle,
+  Loader2,
   Lock,
   Megaphone,
   PartyPopper,
-  Settings,
-  Sparkles,
-  Users,
-  Volume2,
-  VolumeX,
+  Shield,
+  Wand2,
   X,
 } from "lucide-react";
 import type { User } from "firebase/auth";
 import { ThamieLogo } from "@/components/ThamieLogo";
 import {
-  detectTimeOfDay,
+  detectTimeOfDayFromDate,
   MeadowBackdrop,
   type SkyTimeOfDay,
 } from "@/components/MeadowBackdrop";
 import { MascotGuide } from "@/components/MascotGuide";
 import { AmbientEffects } from "@/components/AmbientEffects";
 import { AuthMenu } from "@/components/AuthMenu";
-import {
-  EcosystemFooter,
-  EcosystemSwitcher,
-} from "@/components/EcosystemSwitcher";
+import { EcosystemSwitcher } from "@/components/EcosystemSwitcher";
+import { LoginGate } from "@/components/LoginGate";
+import { OnboardingFlow } from "@/components/OnboardingFlow";
+import { ProductTour } from "@/components/ProductTour";
+import { ScheduleScanModal } from "@/components/ScheduleScanModal";
+import { ModeDashboardModal } from "@/components/ModeDashboardModal";
+import { IronPactCreator } from "@/components/IronPactCreator";
+import { getModeSpec, resolveProfileModeId } from "@/lib/discipline-modes";
+import type { ParsedScheduleTask } from "@/lib/schedule-utils";
+import { TaskVerifyRoom } from "@/components/TaskVerifyRoom";
+import { RewardWalletScreen } from "@/components/RewardWalletScreen";
 import { VaultDashboard } from "@/components/VaultDashboard";
-import { VerificationCenter } from "@/components/VerificationCenter";
 import { SupervisorPanel } from "@/components/SupervisorPanel";
 import { LockSetupPanel } from "@/components/LockSetupPanel";
 import {
-  INITIAL_COMMITMENTS,
-  INITIAL_REPORTS,
   INITIAL_VAULT_APPS,
   PERSONA_META,
 } from "@/lib/mock-data";
 import { CLIENT_STORAGE_KEYS, clientStorage } from "@/lib/client-storage";
 import {
   compressProofImageThumbnail,
+  hashParentPin,
+  loadDisciplineProfile,
   loadSystemBroadcast,
   loadUserVaultFromCloud,
+  saveActiveRewardToCloud,
+  saveDisciplineProfile,
   saveUserVaultToCloud,
   subscribeAuthState,
+  upsertHubCommitmentFromClient,
   type SystemBroadcastConfig,
 } from "@/lib/firebase";
 import { thamieSound } from "@/lib/sound";
 import {
+  ActiveRewardSession,
   ApprovalMode,
   AppTab,
   Commitment,
+  DisciplineModeId,
+  DisciplineProfile,
   EcosystemQuickTask,
   EmergencyLog,
   GeneratedRuleResponse,
@@ -58,6 +69,7 @@ import {
   OperationMode,
   ReportSubmission,
   TaskCategory,
+  UnlockedRewardItem,
   UnlockStrategy,
   VaultAppItem,
   VerifierType,
@@ -69,16 +81,25 @@ const NAV_ITEMS: {
   icon: React.ComponentType<{ className?: string }>;
 }[] = [
   { id: "vault", label: "Két Sắt", icon: Lock },
-  { id: "verify", label: "Kiểm Duyệt", icon: Camera },
-  { id: "supervisor", label: "Giám Sát", icon: Users },
-  { id: "setup", label: "Khóa App", icon: Settings },
+  { id: "rules", label: "Tạo Luật", icon: Wand2 },
+  { id: "rewards", label: "Thưởng", icon: Gift },
+  { id: "shield", label: "Lá Chắn", icon: Shield },
 ];
 
 const EXTRA_KEYS = {
   sound: "thamie_sound_v6",
   mascot: "thamie_mascot_v6",
   sky: "thamie_sky_v6",
+  profile: "thamie_discipline_profile_v7",
+  rewards: "thamie_unlocked_rewards_v8",
 };
+
+const DEFAULT_BLOCKED_TARGETS = [
+  "facebook.com",
+  "tiktok.com",
+  "youtube.com",
+  "instagram.com",
+];
 
 function mapVerifierToCategory(verifierType: VerifierType): TaskCategory {
   if (verifierType === "HEALTH_SYNC") return "HEALTH_WORKOUT";
@@ -100,11 +121,11 @@ export default function HomePage() {
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [mascotVisible, setMascotVisible] = useState(true);
 
-  // Core Vault & Commitment State
-  const [commitments, setCommitments] = useState<Commitment[]>(INITIAL_COMMITMENTS);
+  // Core Vault & Commitment State (Clean empty defaults — zero mock/demo tasks for new users)
+  const [commitments, setCommitments] = useState<Commitment[]>([]);
   const [vaultApps, setVaultApps] = useState<VaultAppItem[]>(INITIAL_VAULT_APPS);
-  const [reports, setReports] = useState<ReportSubmission[]>(INITIAL_REPORTS);
-  const [timeBankMinutes, setTimeBankMinutes] = useState<number>(30);
+  const [reports, setReports] = useState<ReportSubmission[]>([]);
+  const [timeBankMinutes, setTimeBankMinutes] = useState<number>(0);
   const [debtMinutes, setDebtMinutes] = useState<number>(0);
   const [emergencyLogs, setEmergencyLogs] = useState<EmergencyLog[]>([]);
   const [unlockStrategy, setUnlockStrategy] = useState<UnlockStrategy>("ALL_OR_NOTHING");
@@ -115,9 +136,12 @@ export default function HomePage() {
 
   const [selectedVerifyTaskId, setSelectedVerifyTaskId] = useState<string | null>("c-1");
   const [verifySubTab, setVerifySubTab] = useState<"quick" | "live-coach">("quick");
+  const [inVerifyRoom, setInVerifyRoom] = useState<boolean>(false);
 
   const [unlockRemainingSeconds, setUnlockRemainingSeconds] = useState<number>(0);
   const [isEmergencyCountdown, setIsEmergencyCountdown] = useState<boolean>(false);
+  const [disciplineDebt, setDisciplineDebt] = useState<number>(0);
+  const [justUnlocked, setJustUnlocked] = useState<boolean>(false);
 
   const [celebration, setCelebration] = useState<{
     title: string;
@@ -130,10 +154,23 @@ export default function HomePage() {
   const [geminiApiKey, setGeminiApiKey] = useState<string>("");
   const [vaultApiKey, setVaultApiKey] = useState<string>("thm_vault_252_local_key");
   const [authUser, setAuthUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState<boolean>(false);
   const [cloudSyncing, setCloudSyncing] = useState<boolean>(false);
   const [broadcast, setBroadcast] = useState<SystemBroadcastConfig | null>(null);
   const [broadcastDismissed, setBroadcastDismissed] = useState(false);
   const [aiUsageCount, setAiUsageCount] = useState<number>(0);
+  const [disciplineProfile, setDisciplineProfile] =
+    useState<DisciplineProfile | null>(null);
+  const [showOnboarding, setShowOnboarding] = useState<boolean>(false);
+  const [showTour, setShowTour] = useState<boolean>(false);
+  const [autoOpenCalendar, setAutoOpenCalendar] = useState<boolean>(false);
+  const [scheduleScanOpen, setScheduleScanOpen] = useState<boolean>(false);
+  const [initialDraftTasks, setInitialDraftTasks] = useState<ParsedScheduleTask[] | null>(
+    null
+  );
+  const [modeModalOpen, setModeModalOpen] = useState<boolean>(false);
+  const [unlockedRewards, setUnlockedRewards] = useState<UnlockedRewardItem[]>([]);
+  const [activeReward, setActiveReward] = useState<ActiveRewardSession | null>(null);
 
   const activeSky: SkyTimeOfDay =
     skyPreference === "auto" ? autoSky : skyPreference;
@@ -144,11 +181,17 @@ export default function HomePage() {
     document.documentElement.classList.toggle("dark", isDarkSky);
   }, [activeSky]);
 
+  // Real-time Sky Sync: update device time immediately on mount and every 60 seconds
+  useEffect(() => {
+    const syncClock = () => setAutoSky(detectTimeOfDayFromDate(new Date()));
+    syncClock();
+    const interval = setInterval(syncClock, 60 * 1000);
+    return () => clearInterval(interval);
+  }, []);
+
   // Hydrate saved preferences & auto-detect local hour on client
   useEffect(() => {
     try {
-      setAutoSky(detectTimeOfDay(new Date().getHours()));
-
       const savedSky = clientStorage.getString(EXTRA_KEYS.sky);
       if (
         savedSky === "auto" ||
@@ -214,6 +257,7 @@ export default function HomePage() {
       const savedDebt = clientStorage.getString(CLIENT_STORAGE_KEYS.debtMinutes);
       if (savedDebt && !Number.isNaN(Number(savedDebt))) {
         setDebtMinutes(Number(savedDebt));
+        setDisciplineDebt(Math.floor(Number(savedDebt) / 10));
       }
       const savedLogs = clientStorage.getJson<EmergencyLog[]>(
         CLIENT_STORAGE_KEYS.emergencyLogs
@@ -230,15 +274,38 @@ export default function HomePage() {
         setParentPin(savedPin);
       }
 
+      const savedProfile = clientStorage.getJson<DisciplineProfile>(
+        EXTRA_KEYS.profile
+      );
+      if (savedProfile?.onboardingCompleted) {
+        setDisciplineProfile(savedProfile);
+        setShowOnboarding(false);
+      } else {
+        setShowOnboarding(true);
+      }
+
+      const savedRewards = clientStorage.getJson<UnlockedRewardItem[]>(
+        EXTRA_KEYS.rewards
+      );
+      if (Array.isArray(savedRewards)) {
+        setUnlockedRewards(savedRewards);
+      }
+
       const params = new URLSearchParams(window.location.search);
+      const taskParam = params.get("task");
+      if (taskParam) {
+        setSelectedVerifyTaskId(taskParam);
+        setInVerifyRoom(true);
+      }
       const tabParam = params.get("tab");
-      if (
-        tabParam === "vault" ||
-        tabParam === "verify" ||
-        tabParam === "supervisor" ||
-        tabParam === "setup"
-      ) {
+      if (tabParam === "vault" || tabParam === "rules" || tabParam === "rewards" || tabParam === "shield") {
         setActiveTab(tabParam);
+      } else if (tabParam === "verify") {
+        setActiveTab("rules");
+      } else if (tabParam === "setup") {
+        setActiveTab("shield");
+      } else if (tabParam === "supervisor") {
+        setActiveTab("rewards");
       }
     } catch {
       // Ignore storage errors
@@ -266,6 +333,7 @@ export default function HomePage() {
     clientStorage.setJson(CLIENT_STORAGE_KEYS.emergencyLogs, emergencyLogs);
     clientStorage.setString(CLIENT_STORAGE_KEYS.operationMode, operationMode);
     clientStorage.setString(CLIENT_STORAGE_KEYS.parentPin, parentPin);
+    clientStorage.setJson(EXTRA_KEYS.rewards, unlockedRewards);
 
     fetch("/api/v1/sync-state", {
       method: "POST",
@@ -339,12 +407,44 @@ export default function HomePage() {
   useEffect(() => {
     const unsub = subscribeAuthState(async (user) => {
       setAuthUser(user);
-      if (user) {
-        setCloudSyncing(true);
-        const cloud = await loadUserVaultFromCloud(user.uid);
+      if (!user) {
+        setCommitments([]);
+        setReports([]);
+        setUnlockedRewards([]);
+        setDisciplineProfile(null);
+        setShowOnboarding(false);
+        setShowTour(false);
+        setAuthReady(true);
+        return;
+      }
+
+      setCloudSyncing(true);
+      try {
+        const [cloud, cloudProfile] = await Promise.all([
+          loadUserVaultFromCloud(user.uid),
+          user.email ? loadDisciplineProfile(user.email) : Promise.resolve(null),
+        ]);
+
+        if (cloudProfile?.onboardingCompleted) {
+          setDisciplineProfile(cloudProfile);
+          clientStorage.setJson(EXTRA_KEYS.profile, cloudProfile);
+          setShowOnboarding(false);
+          setUnlockStrategy(
+            cloudProfile.rewardMode === "all_done" ? "ALL_OR_NOTHING" : "TIME_BANK"
+          );
+          setOperationMode(cloudProfile.role === "parent" ? "SUPERVISOR" : "SOLO");
+          if (cloudProfile.tourCompleted !== true) {
+            setShowTour(true);
+          }
+        } else {
+          setShowOnboarding(true);
+        }
+
         if (cloud) {
-          if (Array.isArray(cloud.commitments) && cloud.commitments.length > 0) {
+          if (Array.isArray(cloud.commitments)) {
             setCommitments(cloud.commitments);
+          } else {
+            setCommitments([]);
           }
           if (Array.isArray(cloud.vaultApps) && cloud.vaultApps.length > 0) {
             setVaultApps(cloud.vaultApps);
@@ -367,27 +467,81 @@ export default function HomePage() {
           if (typeof cloud.debtMinutes === "number") {
             setDebtMinutes(cloud.debtMinutes);
           }
+        } else {
+          // Brand new account: clean empty vault, zero demo tasks
+          setCommitments([]);
+          setReports([]);
+          setUnlockedRewards([]);
+          setTimeBankMinutes(0);
         }
+      } finally {
         setCloudSyncing(false);
+        setAuthReady(true);
       }
     });
     return () => unsub();
   }, []);
 
-  // Real-time unlock countdown ticker
+  // Auto-sync signed-in email to localStorage + custom event for Chrome Extension (zero manual token)
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const email = authUser?.email?.trim().toLowerCase() || "";
+    try {
+      if (email) {
+        window.localStorage.setItem("thamie_shield_email", email);
+      } else {
+        window.localStorage.removeItem("thamie_shield_email");
+      }
+      window.dispatchEvent(
+        new CustomEvent("thamie-shield-sync", {
+          detail: { email, apiBaseUrl: window.location.origin },
+        })
+      );
+    } catch {
+      // ignore storage errors
+    }
+  }, [authUser?.email]);
+
+  // Notify Chrome Extension immediately whenever lock state, blocked targets, or active reward changes
+  useEffect(() => {
+    if (!hydrated || typeof window === "undefined") return;
+    const email = authUser?.email?.trim().toLowerCase() || "";
+    if (!email) return;
+    const timer = setTimeout(() => {
+      window.dispatchEvent(
+        new CustomEvent("thamie-shield-state-changed", {
+          detail: { email, apiBaseUrl: window.location.origin },
+        })
+      );
+    }, 350);
+    return () => clearTimeout(timer);
+  }, [
+    hydrated,
+    authUser?.email,
+    commitments,
+    disciplineProfile?.blockedTargets,
+    activeReward,
+    unlockRemainingSeconds,
+  ]);
+
+  // Real-time unlock countdown ticker -> auto-locks immediately when hitting 00:00
   useEffect(() => {
     if (unlockRemainingSeconds <= 0) return;
     const timer = setInterval(() => {
       setUnlockRemainingSeconds((prev) => {
         if (prev <= 1) {
           setIsEmergencyCountdown(false);
+          setActiveReward(null);
+          if (authUser?.email) {
+            saveActiveRewardToCloud(authUser.email, null).catch(() => {});
+          }
           return 0;
         }
         return prev - 1;
       });
     }, 1000);
     return () => clearInterval(timer);
-  }, [unlockRemainingSeconds]);
+  }, [unlockRemainingSeconds, authUser?.email]);
 
   const toggleEffects = () => {
     thamieSound.click(soundEnabled);
@@ -614,11 +768,211 @@ export default function HomePage() {
     setVaultApps((prev) => prev.filter((a) => a.id !== id));
   };
 
+  const handleCompleteOnboarding = async (
+    profile: DisciplineProfile,
+    rawParentPin?: string
+  ) => {
+    setDisciplineProfile(profile);
+    clientStorage.setJson(EXTRA_KEYS.profile, profile);
+    setUnlockStrategy(
+      profile.rewardMode === "all_done" ? "ALL_OR_NOTHING" : "TIME_BANK"
+    );
+    setOperationMode(profile.role === "parent" ? "SUPERVISOR" : "SOLO");
+    if (rawParentPin && rawParentPin.length >= 4) {
+      setParentPin(rawParentPin.slice(0, 4));
+    }
+    if (authUser?.email) {
+      await saveDisciplineProfile(authUser.email, profile);
+    }
+    setShowOnboarding(false);
+    setActiveTab("vault");
+    if (profile.tourCompleted !== true) {
+      setShowTour(true);
+    }
+    thamieSound.unlock(soundEnabled);
+  };
+
+  const handleCompleteTour = async () => {
+    setShowTour(false);
+    if (!disciplineProfile) return;
+    const updated: DisciplineProfile = {
+      ...disciplineProfile,
+      tourCompleted: true,
+      updatedAt: new Date().toISOString(),
+    };
+    setDisciplineProfile(updated);
+    clientStorage.setJson(EXTRA_KEYS.profile, updated);
+    if (authUser?.email) {
+      await saveDisciplineProfile(authUser.email, updated);
+    }
+  };
+
+  const handleReplayTour = () => {
+    thamieSound.click(soundEnabled);
+    setInVerifyRoom(false);
+    setActiveTab("vault");
+    setShowTour(true);
+  };
+
+  const handleApplyDisciplineMode = async (payload: {
+    modeId: DisciplineModeId;
+    rawParentPin?: string;
+    buddyContact?: string;
+  }) => {
+    const spec = getModeSpec(payload.modeId);
+    const parentPinHash = payload.rawParentPin
+      ? await hashParentPin(payload.rawParentPin)
+      : disciplineProfile?.parentPinHash;
+
+    const baseProfile: DisciplineProfile = disciplineProfile || {
+      onboardingCompleted: true,
+      role: spec.mappedRole,
+      strictness: spec.mappedStrictness,
+      rewardMode: unlockStrategy === "ALL_OR_NOTHING" ? "all_done" : "per_task",
+      blockedTargets: DEFAULT_BLOCKED_TARGETS,
+      updatedAt: new Date().toISOString(),
+    };
+
+    const updated: DisciplineProfile = {
+      ...baseProfile,
+      modeId: payload.modeId,
+      role: spec.mappedRole,
+      strictness: spec.mappedStrictness,
+      ...(parentPinHash ? { parentPinHash } : {}),
+      ...(payload.buddyContact !== undefined
+        ? { buddyContact: payload.buddyContact }
+        : {}),
+      updatedAt: new Date().toISOString(),
+    };
+
+    setDisciplineProfile(updated);
+    clientStorage.setJson(EXTRA_KEYS.profile, updated);
+    setOperationMode(spec.mappedRole === "parent" ? "SUPERVISOR" : "SOLO");
+    if (payload.rawParentPin && payload.rawParentPin.length >= 4) {
+      setParentPin(payload.rawParentPin.slice(0, 4));
+    }
+    if (authUser?.email) {
+      await saveDisciplineProfile(authUser.email, updated);
+    }
+    thamieSound.success(soundEnabled);
+  };
+
+  const handleResetProfile = () => {
+    setShowOnboarding(true);
+    thamieSound.click(soundEnabled);
+  };
+
+  const handleUpdateBlockedTargets = async (nextTargets: string[]) => {
+    const baseProfile: DisciplineProfile = disciplineProfile || {
+      onboardingCompleted: true,
+      role: operationMode === "SUPERVISOR" ? "parent" : "self",
+      strictness: "strict",
+      rewardMode: unlockStrategy === "ALL_OR_NOTHING" ? "all_done" : "per_task",
+      blockedTargets: DEFAULT_BLOCKED_TARGETS,
+      updatedAt: new Date().toISOString(),
+    };
+    const updated: DisciplineProfile = {
+      ...baseProfile,
+      blockedTargets: nextTargets,
+      updatedAt: new Date().toISOString(),
+    };
+    setDisciplineProfile(updated);
+    clientStorage.setJson(EXTRA_KEYS.profile, updated);
+    thamieSound.click(soundEnabled);
+
+    if (authUser?.email) {
+      await saveDisciplineProfile(authUser.email, updated);
+    }
+  };
+
+  const handleSealIronPact = async (newCommitment: Commitment) => {
+    setCommitments((prev) => [newCommitment, ...prev]);
+
+    if (authUser?.email) {
+      const todayVN = new Intl.DateTimeFormat("en-CA", {
+        timeZone: "Asia/Ho_Chi_Minh",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+      }).format(new Date());
+
+      await upsertHubCommitmentFromClient({
+        email: authUser.email,
+        source: newCommitment.ecosystemAppName || "Tự tạo",
+        taskId: newCommitment.id,
+        title: newCommitment.title,
+        dueDate: todayVN,
+        returnUrl: newCommitment.ecosystemAppUrl || "",
+        rewardMinutes: newCommitment.rewardMinutes,
+        rewardLabel: newCommitment.rewardLabel,
+        status: "locked_pending",
+        lockedAt: newCommitment.lockedAt || Date.now(),
+        calendarEventId: newCommitment.calendarEventId,
+        scheduledStart: newCommitment.scheduledStart,
+        scheduledEnd: newCommitment.scheduledEnd,
+        durationMinutes: newCommitment.durationMinutes,
+      });
+    }
+
+    setActiveTab("vault");
+    setInVerifyRoom(false);
+    thamieSound.success(soundEnabled);
+  };
+
+  const handleSealBatchPacts = async (newList: Commitment[]) => {
+    if (newList.length === 0) return;
+    setCommitments((prev) => [...newList, ...prev]);
+
+    if (authUser?.email) {
+      const todayVN = new Intl.DateTimeFormat("en-CA", {
+        timeZone: "Asia/Ho_Chi_Minh",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+      }).format(new Date());
+
+      await Promise.all(
+        newList.map((item) =>
+          upsertHubCommitmentFromClient({
+            email: authUser.email!,
+            source: item.ecosystemAppName || "Tự tạo",
+            taskId: item.id,
+            title: item.title,
+            dueDate: todayVN,
+            returnUrl: item.ecosystemAppUrl || "",
+            rewardMinutes: item.rewardMinutes,
+            rewardLabel: item.rewardLabel,
+            status: "locked_pending",
+            lockedAt: item.lockedAt || Date.now(),
+            calendarEventId: item.calendarEventId,
+            scheduledStart: item.scheduledStart,
+            scheduledEnd: item.scheduledEnd,
+            durationMinutes: item.durationMinutes,
+          })
+        )
+      );
+    }
+
+    setActiveTab("vault");
+    setInVerifyRoom(false);
+    setScheduleScanOpen(false);
+    setInitialDraftTasks(null);
+    thamieSound.unlock(soundEnabled);
+  };
+
+  const handleOpenTaskRoom = (commitmentId: string) => {
+    const task = commitments.find((c) => c.id === commitmentId);
+    thamieSound.click(soundEnabled);
+    setSelectedVerifyTaskId(commitmentId);
+    setVerifySubTab(task?.verifierType === "HEALTH_SYNC" ? "live-coach" : "quick");
+    setInVerifyRoom(true);
+  };
+
   const handleSelectVerifyTask = (commitmentId: string, openLiveCoach = false) => {
     thamieSound.click(soundEnabled);
     setSelectedVerifyTaskId(commitmentId);
     setVerifySubTab(openLiveCoach ? "live-coach" : "quick");
-    setActiveTab("verify");
+    setInVerifyRoom(true);
   };
 
   const handleVerificationResult = async (payload: {
@@ -712,7 +1066,7 @@ export default function HomePage() {
             ? Math.max(netReward, 1)
             : Math.max(nextTimeBank, 30);
         setUnlockRemainingSeconds((prev) => prev + minutesToGrant * 60);
-        thamieSound.unlock(soundEnabled);
+        triggerUnlockCelebration();
       } else {
         thamieSound.success(soundEnabled);
       }
@@ -760,7 +1114,7 @@ export default function HomePage() {
         setTimeBankMinutes((prev) => prev + rewardToGrant);
         setIsEmergencyCountdown(false);
         setUnlockRemainingSeconds((prev) => prev + rewardToGrant * 60);
-        thamieSound.unlock(soundEnabled);
+        triggerUnlockCelebration();
       } else {
         thamieSound.alert(soundEnabled);
       }
@@ -779,33 +1133,39 @@ export default function HomePage() {
     thamieSound.success(soundEnabled);
   };
 
-  const handleStartTimeBankSession = () => {
-    if (timeBankMinutes <= 0) return;
-    setIsEmergencyCountdown(false);
-    setUnlockRemainingSeconds(timeBankMinutes * 60);
-    setTimeBankMinutes(0);
+  const triggerUnlockCelebration = () => {
+    setJustUnlocked(true);
     thamieSound.unlock(soundEnabled);
+    setTimeout(() => setJustUnlocked(false), 6500);
   };
 
-  const handleLockVaultNow = () => {
-    if (!isEmergencyCountdown && unlockRemainingSeconds > 60) {
-      setTimeBankMinutes((prev) => prev + Math.floor(unlockRemainingSeconds / 60));
+  const handleSpendTimeBank = async (minutes: number) => {
+    if (timeBankMinutes < minutes) return;
+    if (authUser?.email) {
+      await fetch("/api/v1/time-bank/spend", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: authUser.email, minutes }),
+      }).catch(() => {});
     }
-    setUnlockRemainingSeconds(0);
+    setTimeBankMinutes((prev) => Math.max(0, prev - minutes));
     setIsEmergencyCountdown(false);
-    thamieSound.click(soundEnabled);
+    setUnlockRemainingSeconds((prev) => prev + minutes * 60);
+    triggerUnlockCelebration();
   };
 
-  const handleEmergencyUnlock = (reason: string) => {
-    const penalty = 10;
-    const deductedFromBank = Math.min(timeBankMinutes, penalty);
-    const addedDebt = penalty - deductedFromBank;
-
-    setTimeBankMinutes((prev) => Math.max(0, prev - penalty));
-    if (addedDebt > 0) setDebtMinutes((prev) => prev + addedDebt);
-
+  const handleEmergencyLoan5Min = async () => {
+    if (authUser?.email) {
+      await fetch("/api/v1/emergency-loan", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: authUser.email }),
+      }).catch(() => {});
+    }
+    setDisciplineDebt((d) => d + 1);
+    setDebtMinutes((prev) => prev + 10);
     setIsEmergencyCountdown(true);
-    setUnlockRemainingSeconds(3 * 60);
+    setUnlockRemainingSeconds(5 * 60);
     thamieSound.alert(soundEnabled);
 
     const timeStr = new Date().toLocaleTimeString("vi-VN", {
@@ -816,10 +1176,10 @@ export default function HomePage() {
     setEmergencyLogs((prev) => [
       {
         id: `emg-${Date.now()}`,
-        reason,
+        reason: "Vay khẩn cấp 5 phút (vượt thử thách xác nhận)",
         timestamp: `Hôm nay, ${timeStr}`,
-        deductedMinutes: deductedFromBank,
-        addedDebtMinutes: addedDebt,
+        deductedMinutes: 0,
+        addedDebtMinutes: 10,
       },
       ...prev,
     ]);
@@ -828,19 +1188,137 @@ export default function HomePage() {
       {
         id: `r-emg-${Date.now()}`,
         commitmentId: "emergency",
-        commitmentTitle: "⚠️ Mở khẩn cấp 3 phút (-10p)",
-        studentName: "Bạn",
+        commitmentTitle: "⚠️ Vay khẩn cấp 5 phút (+1 Nợ kỷ luật)",
+        studentName: authUser?.email || "Bạn",
         submittedAt: timeStr,
         verifierType: "LIVE_PHOTO",
         antiCheatPassed: true,
         aiCompletionRate: 0,
         aiScore: 0,
-        aiReportSummary: `Lý do: "${reason}"`,
-        feedbackMessage: "Tự động khóa lại sau 3 phút.",
+        aiReportSummary: "Đã vượt qua thử thách xác nhận và vay 5 phút mở khóa khẩn cấp (+1 Nợ kỷ luật).",
+        feedbackMessage: "Tự động khóa lại sau đúng 5 phút.",
         status: "APPROVED",
       },
       ...prev,
     ]);
+  };
+
+  const handleTaskPassedFromRoom = async (payload: {
+    commitmentId: string;
+    score: number;
+    completionPercent: number;
+    feedback: string;
+    proofImageUrl?: string | null;
+  }) => {
+    const target = commitments.find((c) => c.id === payload.commitmentId);
+    if (!target) return;
+
+    await handleVerificationResult({
+      commitmentId: payload.commitmentId,
+      passed: true,
+      antiCheatVerified: true,
+      completionPercent: payload.completionPercent,
+      score: payload.score,
+      feedback: payload.feedback,
+      proofImageUrl: payload.proofImageUrl,
+    });
+
+    const rewardMode = disciplineProfile?.rewardMode || "per_task";
+    const remainingAfter = commitments.filter(
+      (c) => c.id !== payload.commitmentId && c.status !== "COMPLETED"
+    ).length;
+
+    if (rewardMode === "all_done") {
+      if (remainingAfter === 0) {
+        setUnlockedRewards((prev) => [
+          {
+            id: `rw-all-${Date.now()}`,
+            title: "Mở Toàn Bộ Hôm Nay",
+            target: "ALL",
+            minutes: 60,
+            sourceTaskTitle: "Hoàn thành 100% danh sách hôm nay",
+            used: false,
+            unlockedAt: Date.now(),
+          },
+          ...prev,
+        ]);
+      }
+    } else {
+      const rewardTitle =
+        target.rewardType === "app_time" && target.rewardApp
+          ? `${target.rewardApp} • ${target.rewardMinutes} phút`
+          : target.rewardLabel || `Giải trí • ${target.rewardMinutes} phút`;
+      const rewardTarget =
+        target.rewardType === "app_time" && target.rewardApp
+          ? `${target.rewardApp.toLowerCase()}.com`
+          : target.rewardType === "unlock_all"
+          ? "ALL"
+          : "CUSTOM";
+
+      setUnlockedRewards((prev) => [
+        {
+          id: `rw-${Date.now()}`,
+          title: rewardTitle,
+          target: rewardTarget,
+          minutes: target.rewardMinutes,
+          sourceTaskTitle: target.title,
+          used: false,
+          unlockedAt: Date.now(),
+        },
+        ...prev,
+      ]);
+    }
+  };
+
+  const handleParentCancelTask = (commitmentId: string) => {
+    setCommitments((prev) => prev.filter((c) => c.id !== commitmentId));
+    setInVerifyRoom(false);
+    thamieSound.click(soundEnabled);
+  };
+
+  const handleAcceptFailure = (commitmentId: string) => {
+    setCommitments((prev) =>
+      prev.map((c) => (c.id === commitmentId ? { ...c, status: "REJECTED" } : c))
+    );
+    // Confiscate all today's unused rewards & reset Time Bank
+    setUnlockedRewards((prev) => prev.filter((r) => r.used));
+    setTimeBankMinutes(0);
+    setInVerifyRoom(false);
+    thamieSound.alert(soundEnabled);
+  };
+
+  const handleUseReward = async (reward: UnlockedRewardItem) => {
+    const expiresAt = Date.now() + reward.minutes * 60 * 1000;
+    const session: ActiveRewardSession = {
+      target: reward.target,
+      title: reward.title,
+      expiresAt,
+    };
+    setUnlockedRewards((prev) =>
+      prev.map((r) => (r.id === reward.id ? { ...r, used: true } : r))
+    );
+    setActiveReward(session);
+    setIsEmergencyCountdown(false);
+    setUnlockRemainingSeconds(reward.minutes * 60);
+    triggerUnlockCelebration();
+
+    if (authUser?.email) {
+      await saveActiveRewardToCloud(authUser.email, session);
+    }
+  };
+
+  const handleLockVaultNow = () => {
+    if (!isEmergencyCountdown && unlockRemainingSeconds > 60) {
+      setTimeBankMinutes((prev) => prev + Math.floor(unlockRemainingSeconds / 60));
+    }
+    setUnlockRemainingSeconds(0);
+    setIsEmergencyCountdown(false);
+    setActiveReward(null);
+    setJustUnlocked(false);
+    if (authUser?.email) {
+      saveActiveRewardToCloud(authUser.email, null).catch(() => {});
+    }
+    thamieSound.click(soundEnabled);
   };
 
   // Concise 1-sentence Butterfly Mascot suggestion
@@ -862,28 +1340,106 @@ export default function HomePage() {
           : undefined,
       };
     }
-    if (activeTab === "verify") {
+    if (activeTab === "rules") {
       return {
-        message: "Chụp trực tiếp hoặc vào Phòng Live để Giám thị AI mở khóa Két ngay.",
+        message: "Chụp trực tiếp hoặc vào Phòng Live để mở khóa Két ngay.",
       };
     }
-    if (activeTab === "supervisor") {
+    if (activeTab === "rewards") {
       return {
-        message: "Xem Phiếu Report, duyệt mở khóa và theo dõi chuỗi Streak 7 ngày tại đây.",
+        message: "Xem Phiếu Report, duyệt mở khóa và chuỗi Streak 7 ngày.",
       };
     }
     return {
-      message: "Copy Token cho Apple Shortcuts hoặc tải script Windows để khóa app thật.",
+      message: "Chọn app cần khóa và bật Lá chắn bảo vệ cho thiết bị.",
     };
   }, [activeTab, commitments, unlockRemainingSeconds]);
 
+  const isVaultCurrentlyLocked = useMemo(() => {
+    if (unlockRemainingSeconds > 0) return false;
+    if (commitments.length === 0) return false;
+    const pendingCount = commitments.filter((c) => c.status !== "COMPLETED").length;
+    if (unlockStrategy === "ALL_OR_NOTHING" && pendingCount === 0) {
+      return false;
+    }
+    return true;
+  }, [unlockRemainingSeconds, commitments, unlockStrategy]);
+
+  // 1. Auth Loading Screen (zero flicker while resolving Firebase Auth)
+  if (!authReady) {
+    return (
+      <div className="min-h-dvh flex items-center justify-center relative overflow-hidden">
+        <MeadowBackdrop timeOfDay={activeSky} />
+        <div className="relative z-20 thamie-card px-6 py-4 flex items-center gap-3 text-sm font-extrabold text-[#3E2723] dark:text-[#F5EFE6]">
+          <Loader2 className="w-5 h-5 animate-spin text-[#E5A93C]" />
+          <span>Đang mở Két Sắt...</span>
+        </div>
+      </div>
+    );
+  }
+
+  // 2. Mandatory Auth Gate (Zero Header, Zero Vault, Zero Demo Data when signed out)
+  if (!authUser) {
+    return (
+      <div className="min-h-dvh flex flex-col relative overflow-x-hidden">
+        <MeadowBackdrop timeOfDay={activeSky} />
+        <AmbientEffects enabled={effectsEnabled} timeOfDay={activeSky} />
+        <LoginGate />
+      </div>
+    );
+  }
+
+  // 3. Dedicated Fullscreen Onboarding (Zero Header / Vault behind it -> eliminates box-on-box!)
+  if (hydrated && showOnboarding) {
+    return (
+      <div className="min-h-dvh flex flex-col relative overflow-x-hidden">
+        <MeadowBackdrop timeOfDay={activeSky} />
+        <AmbientEffects enabled={effectsEnabled} timeOfDay={activeSky} />
+        <OnboardingFlow
+          initialProfile={disciplineProfile}
+          userEmail={authUser.email}
+          userDisplayName={authUser.displayName}
+          onComplete={handleCompleteOnboarding}
+        />
+      </div>
+    );
+  }
+
   return (
-    <div className="min-h-dvh flex flex-col relative">
+    <div className="min-h-dvh flex flex-col relative overflow-x-hidden">
       {/* Static 5-time-of-day Meadow/Sky Backdrop (NO zoom/pan/parallax, NO dark neon) */}
       <MeadowBackdrop timeOfDay={activeSky} />
 
       {/* Gentle light motes / fireflies / petals */}
       <AmbientEffects enabled={effectsEnabled} timeOfDay={activeSky} />
+
+      {/* Interactive 4-Step Spotlight Product Tour */}
+      <ProductTour open={showTour} onComplete={handleCompleteTour} />
+
+      {/* AI Schedule Scanner & Draft Review Room (Yellow Light Gate) */}
+      <ScheduleScanModal
+        open={scheduleScanOpen}
+        geminiApiKey={geminiApiKey}
+        userEmail={authUser.email}
+        userId={authUser.uid}
+        initialDraftTasks={initialDraftTasks}
+        onClose={() => {
+          setScheduleScanOpen(false);
+          setInitialDraftTasks(null);
+        }}
+        onSealBatch={handleSealBatchPacts}
+      />
+
+      {/* Discipline Mode Dashboard Modal (5 Modes + Anti-Bypass Lock) */}
+      <ModeDashboardModal
+        open={modeModalOpen}
+        currentModeId={resolveProfileModeId(disciplineProfile)}
+        isVaultLocked={isVaultCurrentlyLocked}
+        profile={disciplineProfile}
+        fallbackParentPin={parentPin}
+        onClose={() => setModeModalOpen(false)}
+        onApplyMode={handleApplyDisciplineMode}
+      />
 
       {/* MINIMALIST GLASSMORPHISM HEADER */}
       <header className="sticky top-0 z-40 glass-strong border-x-0 border-t-0">
@@ -909,8 +1465,11 @@ export default function HomePage() {
                 <button
                   key={item.id}
                   type="button"
+                  data-tour={`tab-${item.id}`}
                   onClick={() => {
                     thamieSound.click(soundEnabled);
+                    setInVerifyRoom(false);
+                    setAutoOpenCalendar(false);
                     setActiveTab(item.id);
                   }}
                   className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-extrabold transition-all cursor-pointer ${
@@ -926,40 +1485,17 @@ export default function HomePage() {
             })}
           </nav>
 
-          {/* Right: Effects/Sound + Avatar Dropdown */}
+          {/* Right: Quick Tour (?) + Clean Avatar Dropdown */}
           <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
-              onClick={toggleEffects}
-              title={effectsEnabled ? "Tắt hiệu ứng nền" : "Bật hiệu ứng nền"}
-              aria-label="Bật hoặc tắt hiệu ứng nền"
-              className={`w-9 h-9 rounded-full inline-flex items-center justify-center transition-all cursor-pointer ${
-                effectsEnabled
-                  ? "bg-pink-200/80 dark:bg-pink-400/25 text-[#6D2842] dark:text-pink-200 border border-pink-300/70"
-                  : "btn-3d-soft opacity-70"
-              }`}
+              onClick={handleReplayTour}
+              title="Xem lại hướng dẫn nhanh"
+              aria-label="Xem lại hướng dẫn nhanh"
+              className="w-8 h-8 rounded-full bg-white/65 dark:bg-white/10 hover:bg-white/90 dark:hover:bg-white/20 border border-white/80 dark:border-white/15 flex items-center justify-center text-[#5C4A3F] dark:text-[#DDE3EE] transition-all cursor-pointer"
             >
-              <Sparkles className="w-4 h-4" />
+              <HelpCircle className="w-4 h-4" />
             </button>
-
-            <button
-              type="button"
-              onClick={toggleSound}
-              title={soundEnabled ? "Tắt âm thanh" : "Bật âm thanh"}
-              aria-label="Bật hoặc tắt âm thanh"
-              className={`w-9 h-9 rounded-full inline-flex items-center justify-center transition-all cursor-pointer ${
-                soundEnabled
-                  ? "bg-amber-200/80 dark:bg-amber-400/25 text-[#5C3A0E] dark:text-amber-200 border border-amber-300/70"
-                  : "btn-3d-soft opacity-70"
-              }`}
-            >
-              {soundEnabled ? (
-                <Volume2 className="w-4 h-4" />
-              ) : (
-                <VolumeX className="w-4 h-4" />
-              )}
-            </button>
-
             <AuthMenu
               user={authUser}
               cloudSyncing={cloudSyncing}
@@ -969,6 +1505,9 @@ export default function HomePage() {
               soundEnabled={soundEnabled}
               mascotVisible={mascotVisible}
               skyPreference={skyPreference}
+              isVaultLocked={isVaultCurrentlyLocked}
+              profile={disciplineProfile}
+              fallbackParentPin={parentPin}
               onChangePersona={(p) => {
                 thamieSound.click(soundEnabled);
                 setPersona(p);
@@ -978,14 +1517,15 @@ export default function HomePage() {
               onToggleSound={toggleSound}
               onToggleMascot={toggleMascot}
               onChangeSkyPreference={handleChangeSkyPreference}
+              onResetProfile={handleResetProfile}
             />
           </div>
         </div>
       </header>
 
-      {/* MAIN CONTENT */}
+      {/* MAIN CONTENT (Zero footer clutter, generous bottom padding for mobile bar) */}
       <main
-        className={`relative z-10 flex-1 w-full mx-auto px-3 sm:px-4 pt-5 space-y-4 ${
+        className={`relative z-10 flex-1 w-full mx-auto px-3 sm:px-4 pt-5 pb-24 md:pb-12 space-y-4 ${
           activeTab === "vault" ? "max-w-3xl" : "max-w-5xl"
         }`}
       >
@@ -1042,98 +1582,155 @@ export default function HomePage() {
           </div>
         )}
 
-        {/* Butterfly Assistant Mascot (Hideable) */}
+        {/* Emotional Butterfly Assistant (fixed bottom-6 right-6 z-40) */}
         <MascotGuide
           message={mascotInfo.message}
+          isLocked={isVaultCurrentlyLocked}
+          justUnlocked={justUnlocked}
           visible={mascotVisible}
           onToggleVisible={toggleMascot}
           actionLabel={mascotInfo.actionLabel}
           onAction={mascotInfo.onAction}
         />
 
-        {/* Active View */}
-        {activeTab === "vault" && (
-          <VaultDashboard
-            commitments={commitments}
-            vaultApps={vaultApps}
-            timeBankMinutes={timeBankMinutes}
-            debtMinutes={debtMinutes}
-            unlockStrategy={unlockStrategy}
-            unlockRemainingSeconds={unlockRemainingSeconds}
-            isEmergencyCountdown={isEmergencyCountdown}
-            emergencyLogs={emergencyLogs}
-            isGeneratingRule={isGeneratingRule}
-            lastRuleBanner={lastRuleBanner}
-            onChangeUnlockStrategy={setUnlockStrategy}
-            onAddNaturalCommitment={handleAddNaturalCommitment}
-            onAddEcosystemQuickTask={handleAddEcosystemQuickTask}
-            onDeleteCommitment={handleDeleteCommitment}
-            onToggleVaultApp={handleToggleVaultApp}
-            onAddVaultApp={handleAddVaultApp}
-            onRemoveVaultApp={handleRemoveVaultApp}
-            onSelectVerifyTask={handleSelectVerifyTask}
-            onEmergencyUnlock={handleEmergencyUnlock}
-            onStartTimeBankSession={handleStartTimeBankSession}
-            onLockVaultNow={handleLockVaultNow}
-          />
-        )}
+        {/* DEDICATED SINGLE-TASK AI VERIFICATION ROOM */}
+        {inVerifyRoom ? (
+          (() => {
+            const focusedTask =
+              commitments.find((c) => c.id === selectedVerifyTaskId) ||
+              commitments[0];
+            if (!focusedTask) return null;
+            return (
+              <TaskVerifyRoom
+                task={focusedTask}
+                profile={disciplineProfile}
+                fallbackParentPin={parentPin}
+                geminiApiKey={geminiApiKey}
+                userEmail={authUser?.email}
+                userId={authUser?.uid}
+                persona={persona}
+                operationMode={operationMode}
+                onBack={() => {
+                  thamieSound.click(soundEnabled);
+                  setInVerifyRoom(false);
+                }}
+                onTaskPassed={handleTaskPassedFromRoom}
+                onParentCancelTask={handleParentCancelTask}
+                onAcceptFailure={handleAcceptFailure}
+              />
+            );
+          })()
+        ) : (
+          <>
+            {/* TAB 1: KÉT SẮT (Ultra-minimalist Hero Card + Tap-to-Verify List) */}
+            {activeTab === "vault" && (
+              <VaultDashboard
+                commitments={commitments}
+                modeId={resolveProfileModeId(disciplineProfile)}
+                unlockStrategy={unlockStrategy}
+                unlockRemainingSeconds={unlockRemainingSeconds}
+                isEmergencyCountdown={isEmergencyCountdown}
+                onOpenModeDashboard={() => {
+                  thamieSound.click(soundEnabled);
+                  setModeModalOpen(true);
+                }}
+                onOpenCreatePact={() => {
+                  thamieSound.click(soundEnabled);
+                  setAutoOpenCalendar(false);
+                  setActiveTab("rules");
+                }}
+                onOpenCreatePactWithCalendar={() => {
+                  thamieSound.click(soundEnabled);
+                  setAutoOpenCalendar(true);
+                  setActiveTab("rules");
+                }}
+                onOpenScheduleScan={() => {
+                  thamieSound.click(soundEnabled);
+                  setInitialDraftTasks(null);
+                  setScheduleScanOpen(true);
+                }}
+                onOpenTaskRoom={handleOpenTaskRoom}
+                onLockVaultNow={handleLockVaultNow}
+                onEmergencyLoan5Min={handleEmergencyLoan5Min}
+              />
+            )}
 
-        {activeTab === "verify" && (
-          <VerificationCenter
-            commitments={commitments}
-            selectedTaskId={selectedVerifyTaskId}
-            preferredSubTab={verifySubTab}
-            geminiApiKey={geminiApiKey}
-            userEmail={authUser?.email}
-            userId={authUser?.uid}
-            persona={persona}
-            operationMode={operationMode}
-            onSelectTask={setSelectedVerifyTaskId}
-            onOpenSetupTab={() => setActiveTab("setup")}
-            onVerificationResult={handleVerificationResult}
-          />
-        )}
+            {/* TAB 2: TẠO LUẬT (4-Step Duolingo Quiz Wizard + Live Preview Ticket) */}
+            {activeTab === "rules" && (
+              <IronPactCreator
+                geminiApiKey={geminiApiKey}
+                userEmail={authUser?.email}
+                userId={authUser?.uid}
+                persona={persona}
+                recentCommitments={commitments}
+                soundEnabled={soundEnabled}
+                autoOpenCalendar={autoOpenCalendar}
+                onOpenScheduleScan={() => {
+                  thamieSound.click(soundEnabled);
+                  setInitialDraftTasks(null);
+                  setScheduleScanOpen(true);
+                }}
+                onOpenDraftTasks={(tasks) => {
+                  setInitialDraftTasks(tasks);
+                  setScheduleScanOpen(true);
+                }}
+                onCancel={() => {
+                  setAutoOpenCalendar(false);
+                  setActiveTab("vault");
+                }}
+                onSealPact={handleSealIronPact}
+              />
+            )}
 
-        {activeTab === "supervisor" && (
-          <SupervisorPanel
-            operationMode={operationMode}
-            parentPin={parentPin}
-            parentUnlocked={parentUnlocked}
-            commitments={commitments}
-            reports={reports}
-            emergencyLogs={emergencyLogs}
-            onChangeOperationMode={setOperationMode}
-            onUnlockParent={handleUnlockParent}
-            onLockParent={() => setParentUnlocked(false)}
-            onChangeParentPin={setParentPin}
-            onAssignRemoteTask={handleAssignRemoteTask}
-            onReviewReport={handleReviewReport}
-            onBonusMinutes={handleBonusMinutes}
-          />
-        )}
+            {/* TAB 3: THƯỞNG (Dedicated Reward Wallet Screen + Collapsible History/Parent) */}
+            {activeTab === "rewards" && (
+              <RewardWalletScreen
+                rewardMode={disciplineProfile?.rewardMode || "per_task"}
+                pendingCount={
+                  commitments.filter((c) => c.status !== "COMPLETED").length
+                }
+                rewards={unlockedRewards}
+                activeReward={activeReward}
+                remainingSeconds={unlockRemainingSeconds}
+                onUseReward={handleUseReward}
+                onLockNow={handleLockVaultNow}
+                supervisorSlot={
+                  <SupervisorPanel
+                    operationMode={operationMode}
+                    parentPin={parentPin}
+                    parentUnlocked={parentUnlocked}
+                    commitments={commitments}
+                    reports={reports}
+                    emergencyLogs={emergencyLogs}
+                    onChangeOperationMode={setOperationMode}
+                    onUnlockParent={handleUnlockParent}
+                    onLockParent={() => setParentUnlocked(false)}
+                    onChangeParentPin={setParentPin}
+                    onAssignRemoteTask={handleAssignRemoteTask}
+                    onReviewReport={handleReviewReport}
+                    onBonusMinutes={handleBonusMinutes}
+                  />
+                }
+              />
+            )}
 
-        {activeTab === "setup" && (
-          <LockSetupPanel
-            geminiApiKey={geminiApiKey}
-            syncToken={vaultApiKey}
-            unlockStrategy={unlockStrategy}
-            effectsEnabled={effectsEnabled}
-            vaultApps={vaultApps}
-            onSaveGeminiKey={handleSaveGeminiKey}
-            onRegenerateToken={handleRegenerateToken}
-            onChangeUnlockStrategy={setUnlockStrategy}
-            onToggleEffects={toggleEffects}
-            onPullServerState={handlePullServerState}
-          />
+            {/* TAB 4: LÁ CHẮN (Consumer-grade Shield Screen) */}
+            {activeTab === "shield" && (
+              <LockSetupPanel
+                blockedTargets={
+                  disciplineProfile?.blockedTargets || DEFAULT_BLOCKED_TARGETS
+                }
+                isVaultLocked={isVaultCurrentlyLocked}
+                profile={disciplineProfile}
+                fallbackParentPin={parentPin}
+                onUpdateBlockedTargets={handleUpdateBlockedTargets}
+              />
+            )}
+          </>
         )}
       </main>
 
-      {/* Clean Minimal Ecosystem Footer */}
-      <div className="relative z-10">
-        <EcosystemFooter />
-      </div>
-
-      {/* Mobile Bottom Glass Pill Bar (Pinned for iPhone Safari) */}
+      {/* Mobile Bottom Glass Pill Bar (Pinned for iPhone Safari — zero overflow-x) */}
       <nav
         aria-label="Thanh điều hướng di động"
         className="md:hidden fixed bottom-0 inset-x-0 z-40 glass-strong border-x-0 border-b-0 pb-safe"
@@ -1146,8 +1743,11 @@ export default function HomePage() {
               <button
                 key={item.id}
                 type="button"
+                data-tour={`tab-${item.id}`}
                 onClick={() => {
                   thamieSound.click(soundEnabled);
+                  setInVerifyRoom(false);
+                  setAutoOpenCalendar(false);
                   setActiveTab(item.id);
                 }}
                 className={`flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-2xl transition-all cursor-pointer ${
@@ -1156,8 +1756,10 @@ export default function HomePage() {
                     : "text-[#5C4A3F] dark:text-[#DDE3EE] font-bold"
                 }`}
               >
-                <Icon className="w-4 h-4" />
-                <span className="text-[10px] leading-tight">{item.label}</span>
+                <Icon className="w-4 h-4 shrink-0" />
+                <span className="text-[10px] leading-tight truncate max-w-full">
+                  {item.label}
+                </span>
               </button>
             );
           })}

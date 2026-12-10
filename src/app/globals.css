@@ -3,25 +3,25 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 :root {
-  --glass-bg: rgba(255, 252, 248, 0.74);
-  --glass-bg-strong: rgba(255, 253, 250, 0.88);
-  --glass-border: rgba(255, 255, 255, 0.72);
-  --glass-shadow: 0 10px 32px rgba(56, 44, 34, 0.08);
-  --text-main: #2d241e;
-  --text-muted: #665448;
-  --border-warm: rgba(214, 192, 174, 0.65);
-  --bg-soft: rgba(255, 255, 255, 0.62);
+  --glass-bg: rgba(255, 251, 245, 0.84);
+  --glass-bg-strong: rgba(255, 251, 245, 0.95);
+  --glass-border: rgba(255, 255, 255, 0.78);
+  --glass-shadow: 0 12px 32px rgba(62, 39, 35, 0.09);
+  --text-main: #3e2723;
+  --text-muted: #6d4c41;
+  --border-warm: rgba(215, 192, 175, 0.7);
+  --bg-soft: rgba(255, 255, 255, 0.78);
 }
 
 .dark {
-  --glass-bg: rgba(34, 45, 64, 0.72);
-  --glass-bg-strong: rgba(31, 41, 60, 0.88);
-  --glass-border: rgba(255, 255, 255, 0.16);
-  --glass-shadow: 0 12px 34px rgba(10, 16, 28, 0.28);
-  --text-main: #f6f4ef;
-  --text-muted: #c8cedb;
-  --border-warm: rgba(255, 255, 255, 0.16);
-  --bg-soft: rgba(255, 255, 255, 0.1);
+  --glass-bg: rgba(30, 26, 23, 0.85);
+  --glass-bg-strong: rgba(36, 32, 28, 0.95);
+  --glass-border: rgba(245, 239, 230, 0.14);
+  --glass-shadow: 0 14px 36px rgba(10, 8, 6, 0.42);
+  --text-main: #f5efe6;
+  --text-muted: #d2c5b8;
+  --border-warm: rgba(245, 239, 230, 0.16);
+  --bg-soft: rgba(245, 239, 230, 0.1);
 }
 
 html {
@@ -31,29 +31,34 @@ html {
 body {
   background-color: transparent;
   color: var(--text-main);
-  font-family: var(--font-be-vietnam), var(--font-nunito), system-ui, -apple-system, sans-serif;
+  font-family: var(--font-nunito), var(--font-be-vietnam), system-ui, -apple-system, sans-serif;
+  transition: color 0.8s ease;
   -webkit-tap-highlight-color: transparent;
 }
 
-/* Serene Thamie Study Glassmorphism Card */
+/* Serene Thamie Study Glassmorphism Card (tự chuyển tông tối ấm #1E1A17/85 lúc Chạng vạng & Đêm) */
 .thamie-card {
   background-color: var(--glass-bg);
+  color: var(--text-main);
   backdrop-filter: blur(18px);
   -webkit-backdrop-filter: blur(18px);
   border: 1.5px solid var(--glass-border);
   border-radius: 1.5rem;
   box-shadow: var(--glass-shadow);
+  transition: background-color 0.8s ease, border-color 0.8s ease, color 0.8s ease;
 }
 
 .glass-strong {
   background-color: var(--glass-bg-strong);
-  backdrop-filter: blur(22px);
-  -webkit-backdrop-filter: blur(22px);
+  color: var(--text-main);
+  backdrop-filter: blur(24px);
+  -webkit-backdrop-filter: blur(24px);
   border: 1.5px solid var(--glass-border);
   box-shadow: var(--glass-shadow);
+  transition: background-color 0.8s ease, border-color 0.8s ease, color 0.8s ease;
 }
 
-/* Clean tactile buttons (gentle Duolingo-inspired press, airy Thamie Study finish) */
+/* Harmonized Tactile Buttons: Honey Gold (#E5A93C), Soft Rose (#D9777F), Warm Caramel */
 .btn-3d {
   display: inline-flex;
   align-items: center;
@@ -61,7 +66,7 @@ body {
   gap: 0.45rem;
   font-weight: 700;
   border-radius: 1rem;
-  transition: transform 0.12s ease, filter 0.15s ease, background-color 0.15s ease;
+  transition: transform 0.12s ease, filter 0.15s ease, background-color 0.2s ease;
   cursor: pointer;
   user-select: none;
 }
@@ -75,41 +80,53 @@ body {
   cursor: not-allowed;
 }
 
-.btn-3d-caramel {
-  background: linear-gradient(180deg, #b5734a 0%, #985a35 100%);
+/* Nút chính: Vàng Mật Ong (#E5A93C) với viền đáy 3D nhẹ kiểu Duolingo */
+.btn-3d-gold {
+  background: linear-gradient(180deg, #ebb854 0%, #e5a93c 100%);
+  color: #3e2723;
+  border: 1.5px solid #c0861f;
+  border-bottom-width: 3.5px;
+  box-shadow: 0 3px 10px rgba(229, 169, 60, 0.24);
+}
+.btn-3d-gold:hover:not(:disabled) {
+  filter: brightness(1.04);
+}
+.btn-3d-gold:active:not(:disabled) {
+  border-bottom-width: 1.5px;
+  transform: translateY(2px);
+}
+
+/* Nút phụ: Hồng Phấn Dịu (#D9777F) với viền đáy 3D nhẹ */
+.btn-3d-pink {
+  background: linear-gradient(180deg, #e18890 0%, #d9777f 100%);
   color: #ffffff;
-  border: 1px solid rgba(117, 63, 31, 0.45);
-  box-shadow: 0 3px 10px rgba(152, 90, 53, 0.25);
+  border: 1.5px solid #b5555e;
+  border-bottom-width: 3.5px;
+  box-shadow: 0 3px 10px rgba(217, 119, 127, 0.24);
+}
+.btn-3d-pink:hover:not(:disabled) {
+  filter: brightness(1.05);
+}
+.btn-3d-pink:active:not(:disabled) {
+  border-bottom-width: 1.5px;
+  transform: translateY(2px);
+}
+
+.btn-3d-caramel {
+  background: linear-gradient(180deg, #a86c48 0%, #8d5434 100%);
+  color: #fffdf9;
+  border: 1px solid rgba(105, 58, 32, 0.4);
+  box-shadow: 0 3px 10px rgba(141, 84, 52, 0.24);
 }
 .btn-3d-caramel:hover:not(:disabled) {
   filter: brightness(1.06);
 }
 
-.btn-3d-gold {
-  background: linear-gradient(180deg, #f8cf68 0%, #e7ae34 100%);
-  color: #362315;
-  border: 1px solid rgba(196, 136, 20, 0.4);
-  box-shadow: 0 3px 10px rgba(231, 174, 52, 0.25);
-}
-.btn-3d-gold:hover:not(:disabled) {
-  filter: brightness(1.04);
-}
-
-.btn-3d-pink {
-  background: linear-gradient(180deg, #f7adc2 0%, #e982a2 100%);
-  color: #3b1725;
-  border: 1px solid rgba(198, 83, 119, 0.35);
-  box-shadow: 0 3px 10px rgba(233, 130, 162, 0.24);
-}
-.btn-3d-pink:hover:not(:disabled) {
-  filter: brightness(1.04);
-}
-
 .btn-3d-emerald {
-  background: linear-gradient(180deg, #43d39e 0%, #1ea978 100%);
+  background: linear-gradient(180deg, #48b88a 0%, #329d72 100%);
   color: #ffffff;
-  border: 1px solid rgba(4, 120, 87, 0.35);
-  box-shadow: 0 3px 10px rgba(30, 169, 120, 0.24);
+  border: 1px solid rgba(33, 115, 82, 0.35);
+  box-shadow: 0 3px 10px rgba(50, 157, 114, 0.24);
 }
 .btn-3d-emerald:hover:not(:disabled) {
   filter: brightness(1.05);
@@ -119,60 +136,146 @@ body {
   background-color: var(--bg-soft);
   color: var(--text-main);
   border: 1.5px solid var(--glass-border);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
 }
 .btn-3d-soft:hover:not(:disabled) {
   filter: brightness(1.04);
 }
 
 .btn-3d-danger {
-  background: linear-gradient(180deg, #fb7185 0%, #e11d48 100%);
+  background: linear-gradient(180deg, #df6b77 0%, #c94e5c 100%);
   color: #ffffff;
-  border: 1px solid rgba(159, 18, 57, 0.4);
-  box-shadow: 0 3px 10px rgba(225, 29, 72, 0.24);
+  border: 1px solid rgba(153, 46, 59, 0.4);
+  box-shadow: 0 3px 10px rgba(201, 78, 92, 0.24);
 }
 .btn-3d-danger:hover:not(:disabled) {
-  filter: brightness(1.06);
+  filter: brightness(1.05);
 }
 
-/* Ultra-gentle floating motes / fireflies / petals (no dizziness, GPU only) */
-@keyframes thamie-drift-up {
+/* Soft cloud horizontal drift (very slow, calm) */
+@keyframes thamie-cloud-drift {
   0% {
-    transform: translate3d(0, 12vh, 0);
-    opacity: 0;
+    transform: translate3d(-4%, 0, 0);
   }
-  18% {
-    opacity: 0.6;
-  }
-  82% {
-    opacity: 0.45;
+  50% {
+    transform: translate3d(4%, 0, 0);
   }
   100% {
-    transform: translate3d(18px, -85vh, 0);
+    transform: translate3d(-4%, 0, 0);
+  }
+}
+
+/* Gentle swaying grass & wildflowers (static camera!) */
+@keyframes thamie-grass-sway {
+  0%,
+  100% {
+    transform: rotate(-3deg);
+  }
+  50% {
+    transform: rotate(3.5deg);
+  }
+}
+
+/* Pastel petals drifting gently downward */
+@keyframes thamie-petal-fall {
+  0% {
+    transform: translate3d(0, -6vh, 0) rotate(0deg);
+    opacity: 0;
+  }
+  12% {
+    opacity: 0.72;
+  }
+  50% {
+    transform: translate3d(28px, 48vh, 0) rotate(130deg);
+    opacity: 0.62;
+  }
+  88% {
+    opacity: 0.5;
+  }
+  100% {
+    transform: translate3d(-18px, 104vh, 0) rotate(260deg);
     opacity: 0;
   }
 }
 
+/* Warm golden fireflies drifting gently upward at twilight/night */
+@keyframes thamie-firefly-float {
+  0% {
+    transform: translate3d(0, 10vh, 0) scale(0.85);
+    opacity: 0;
+  }
+  20% {
+    opacity: 0.78;
+  }
+  55% {
+    transform: translate3d(-18px, -32vh, 0) scale(1.1);
+    opacity: 0.55;
+  }
+  85% {
+    opacity: 0.7;
+  }
+  100% {
+    transform: translate3d(14px, -78vh, 0) scale(0.85);
+    opacity: 0;
+  }
+}
+
+/* Global click sparkle / butterfly burst */
+@keyframes thamie-click-burst {
+  0% {
+    transform: translate3d(0, 0, 0) scale(0.5);
+    opacity: 0.95;
+  }
+  100% {
+    transform: translate3d(var(--tx), var(--ty), 0) scale(1.15);
+    opacity: 0;
+  }
+}
+
+/* Graceful Butterfly Mascot gentle bobbing */
 @keyframes thamie-butterfly-bob {
   0%,
   100% {
-    transform: translate3d(0, 0, 0);
+    transform: translate3d(0, 0, 0) rotate(-2deg);
   }
   50% {
-    transform: translate3d(0, -5px, 0);
+    transform: translate3d(0, -7px, 0) rotate(2.5deg);
   }
 }
 
-.animate-thamie-mote {
-  animation-name: thamie-drift-up;
+.animate-thamie-cloud {
+  animation: thamie-cloud-drift 38s ease-in-out infinite;
+  will-change: transform;
+}
+
+.animate-thamie-sway {
+  transform-origin: bottom center;
+  animation: thamie-grass-sway 4.8s ease-in-out infinite;
+  will-change: transform;
+}
+
+.animate-thamie-petal {
+  animation-name: thamie-petal-fall;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+  will-change: transform, opacity;
+}
+
+.animate-thamie-firefly {
+  animation-name: thamie-firefly-float;
   animation-timing-function: ease-in-out;
   animation-iteration-count: infinite;
   will-change: transform, opacity;
 }
 
+.animate-thamie-burst {
+  animation: thamie-click-burst 0.72s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: transform, opacity;
+}
+
 .animate-thamie-butterfly {
-  animation: thamie-butterfly-bob 3.6s ease-in-out infinite;
+  animation: thamie-butterfly-bob 3.8s ease-in-out infinite;
   will-change: transform;
 }
 

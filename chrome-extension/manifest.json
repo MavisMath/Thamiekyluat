@@ -1,0 +1,29 @@
+{
+  "manifest_version": 3,
+  "name": "Thamie Kỷ Luật - Lá Chắn Tập Trung",
+  "version": "2.0.0",
+  "description": "Lá chắn trình duyệt tự động đồng bộ trạng thái Két Sắt Thamie Kỷ Luật (Zero-Config).",
+  "permissions": ["storage", "tabs", "alarms", "scripting"],
+  "host_permissions": [
+    "https://thamiekyluat.vercel.app/*",
+    "http://localhost:3000/*",
+    "<all_urls>"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://thamiekyluat.vercel.app/*",
+        "http://localhost:3000/*"
+      ],
+      "js": ["content-sync.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Thamie Kỷ Luật - Lá Chắn Tập Trung"
+  }
+}

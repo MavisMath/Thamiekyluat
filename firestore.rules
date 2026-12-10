@@ -6,27 +6,70 @@ service cloud.firestore {
       return request.auth != null;
     }
 
-    function isAdmin() {
-      return request.auth != null &&
-        request.auth.token.email == 'thamgiaovien2k4@gmail.com';
+    function userEmail() {
+      return isSignedIn() && request.auth.token.email != null
+        ? request.auth.token.email.lower()
+        : '';
     }
 
-    // Mỗi user chỉ được đọc/ghi document của chính mình; Admin được đọc/ghi toàn bộ
+    function isAdmin() {
+      return userEmail() == 'thamgiaovien2k4@gmail.com';
+    }
+
+    function isParentProfile() {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/discipline_profiles/$(userEmail()))
+        && get(/databases/$(database)/documents/discipline_profiles/$(userEmail())).data.role == 'parent';
+    }
+
+    // 1. Mỗi user chỉ được đọc/ghi document users/{uid} của chính mình; Admin có toàn quyền
     match /users/{uid} {
       allow read, write: if isAdmin() || (isSignedIn() && request.auth.uid == uid);
     }
 
-    // Tra cứu trạng thái theo syncToken cho API Bridge (/api/v1/status, /api/v1/health-sync)
-    match /sync_tokens/{token} {
-      allow read: if true;
-      allow write: if isAdmin() ||
-        (isSignedIn() && (
-          (resource != null && resource.data.uid == request.auth.uid) ||
-          request.resource.data.uid == request.auth.uid
-        ));
+    // 2. Hub-and-Spoke Commitments:
+    //    - User chỉ đọc/tạo cam kết của chính mình.
+    //    - KHÔNG cho phép client tự xóa khi status == 'locked_pending' (chỉ Admin hoặc chế độ Parent).
+    //    - Khi status == 'locked_pending', chỉ cho phép cập nhật sang 'completed' hoặc 'failed'.
+    match /commitments/{docId} {
+      allow read: if isAdmin() || (isSignedIn() && (resource == null || resource.data.email == userEmail()));
+      allow create: if isAdmin() || (isSignedIn() && request.resource.data.email == userEmail());
+      allow update: if isAdmin() || (
+        isSignedIn()
+        && resource != null
+        && resource.data.email == userEmail()
+        && request.resource.data.email == userEmail()
+        && (
+          resource.data.status != 'locked_pending'
+          || request.resource.data.status in ['locked_pending', 'completed', 'failed']
+          || isParentProfile()
+        )
+      );
+      allow delete: if isAdmin() || (
+        isSignedIn()
+        && resource != null
+        && resource.data.email == userEmail()
+        && (resource.data.status != 'locked_pending' || isParentProfile())
+      );
     }
 
-    // Thông báo hệ thống & cấu hình toàn cục: mọi người đọc được, chỉ Admin được ghi
+    // 3. Hub-and-Spoke Discipline States: doc ID là email lowercase của chính user; Admin có toàn quyền
+    match /discipline_states/{email} {
+      allow read, write: if isAdmin() || (isSignedIn() && userEmail() == email);
+    }
+
+    // 3b. Hồ sơ Kỷ luật (Onboarding Profile): mỗi user chỉ đọc/ghi profile của chính mình; Admin có toàn quyền
+    match /discipline_profiles/{email} {
+      allow read, write: if isAdmin() || (isSignedIn() && userEmail() == email);
+    }
+
+    // 4. Sync Tokens: chỉ chủ sở hữu hoặc Admin được đọc/ghi
+    match /sync_tokens/{token} {
+      allow read: if isAdmin() || (isSignedIn() && (resource == null || resource.data.uid == request.auth.uid));
+      allow write: if isAdmin() || (isSignedIn() && request.resource.data.uid == request.auth.uid);
+    }
+
+    // 5. Thông báo hệ thống: mọi người đọc được, chỉ Admin duy nhất được ghi
     match /system_config/{docId} {
       allow read: if true;
       allow write: if isAdmin();

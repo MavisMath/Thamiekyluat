@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useEffect, useState } from "react";
 import type { SkyTimeOfDay } from "@/components/MeadowBackdrop";
 
 interface AmbientEffectsProps {
@@ -8,20 +8,56 @@ interface AmbientEffectsProps {
   timeOfDay: SkyTimeOfDay;
 }
 
-const MOTES = [
-  { left: "8%", delay: "0s", duration: "19s", size: 7 },
-  { left: "23%", delay: "5s", duration: "22s", size: 9 },
-  { left: "42%", delay: "2.5s", duration: "20s", size: 6 },
-  { left: "61%", delay: "7s", duration: "24s", size: 8 },
-  { left: "78%", delay: "1.5s", duration: "21s", size: 7 },
-  { left: "91%", delay: "4s", duration: "18s", size: 8 },
+interface ClickBurst {
+  id: number;
+  x: number;
+  y: number;
+}
+
+const FLOATING_ITEMS = [
+  { left: "7%", delay: "0s", duration: "16s", size: 14 },
+  { left: "21%", delay: "4s", duration: "19s", size: 12 },
+  { left: "38%", delay: "2s", duration: "17s", size: 15 },
+  { left: "56%", delay: "6.5s", duration: "21s", size: 13 },
+  { left: "74%", delay: "1.5s", duration: "18s", size: 14 },
+  { left: "89%", delay: "5s", duration: "15s", size: 12 },
+];
+
+const BURST_VECTORS = [
+  { tx: "-26px", ty: "-30px", kind: "butterfly" as const },
+  { tx: "28px", ty: "-24px", kind: "spark" as const },
+  { tx: "-18px", ty: "22px", kind: "spark" as const },
+  { tx: "22px", ty: "20px", kind: "petal" as const },
+  { tx: "0px", ty: "-38px", kind: "spark" as const },
 ];
 
 /**
- * Hạt sáng / đom đóm (twilight/night) hoặc cánh hoa nắng nhẹ (dawn/noon/sunset)
- * bay rất chậm và tinh tế. Unmount hoàn toàn khi tắt để tối ưu pin & 60fps trên iPhone.
+ * Hiệu ứng cánh hoa pastel (ban ngày/bình minh/hoàng hôn) hoặc đom đóm vàng ấm (chạng vạng/đêm)
+ * + hiệu ứng click toàn màn hình bung bướm & hạt sáng nhỏ.
+ * pointer-events-none, z-30, thưa & trong suốt nhẹ để không che chữ.
  */
 export function AmbientEffects({ enabled, timeOfDay }: AmbientEffectsProps) {
+  const [bursts, setBursts] = useState<ClickBurst[]>([]);
+
+  useEffect(() => {
+    if (!enabled) {
+      setBursts([]);
+      return;
+    }
+
+    const handlePointerDown = (e: PointerEvent) => {
+      const id = Date.now() + Math.random();
+      const newBurst: ClickBurst = { id, x: e.clientX, y: e.clientY };
+      setBursts((prev) => [...prev.slice(-4), newBurst]);
+      setTimeout(() => {
+        setBursts((prev) => prev.filter((b) => b.id !== id));
+      }, 760);
+    };
+
+    window.addEventListener("pointerdown", handlePointerDown, { passive: true });
+    return () => window.removeEventListener("pointerdown", handlePointerDown);
+  }, [enabled]);
+
   if (!enabled) return null;
 
   const isEvening = timeOfDay === "twilight" || timeOfDay === "night";
@@ -29,50 +65,101 @@ export function AmbientEffects({ enabled, timeOfDay }: AmbientEffectsProps) {
   return (
     <div
       aria-hidden="true"
-      className="pointer-events-none fixed inset-0 overflow-hidden z-0 select-none"
+      className="pointer-events-none fixed inset-0 overflow-hidden z-30 select-none"
     >
-      {MOTES.map((m, idx) => (
-        <div
-          key={idx}
-          className="absolute bottom-0 animate-thamie-mote"
-          style={{
-            left: m.left,
-            animationDelay: m.delay,
-            animationDuration: m.duration,
-          }}
-        >
-          {isEvening ? (
-            /* Soft warm firefly / light mote */
+      {/* Sparse ambient petals (day) or warm golden fireflies (twilight/night) */}
+      {FLOATING_ITEMS.map((item, idx) =>
+        isEvening ? (
+          <div
+            key={`ff-${idx}`}
+            className="absolute bottom-0 animate-thamie-firefly"
+            style={{
+              left: item.left,
+              animationDelay: item.delay,
+              animationDuration: item.duration,
+            }}
+          >
             <span
               className="block rounded-full"
               style={{
-                width: m.size,
-                height: m.size,
-                backgroundColor: "#FFF3B0",
-                boxShadow: "0 0 10px 3px rgba(255, 240, 168, 0.55)",
+                width: Math.max(6, item.size - 5),
+                height: Math.max(6, item.size - 5),
+                backgroundColor: "#FFE694",
+                opacity: 0.85,
+                boxShadow: "0 0 12px 4px rgba(255, 224, 130, 0.55)",
               }}
             />
-          ) : idx % 2 === 0 ? (
-            /* Soft sunlit mote */
-            <span
-              className="block rounded-full"
-              style={{
-                width: m.size,
-                height: m.size,
-                backgroundColor: "rgba(255, 250, 232, 0.85)",
-                boxShadow: "0 0 8px 2px rgba(255, 244, 200, 0.5)",
-              }}
-            />
-          ) : (
-            /* Gentle pastel petal */
-            <svg width={m.size + 4} height={m.size + 4} viewBox="0 0 20 20" fill="none">
+          </div>
+        ) : (
+          <div
+            key={`pt-${idx}`}
+            className="absolute -top-6 animate-thamie-petal"
+            style={{
+              left: item.left,
+              animationDelay: item.delay,
+              animationDuration: item.duration,
+            }}
+          >
+            <svg
+              width={item.size}
+              height={item.size}
+              viewBox="0 0 24 24"
+              fill="none"
+            >
               <path
-                d="M10 2C14.5 5.5 17 11 10 18C3 11 5.5 5.5 10 2Z"
-                fill="#F7B3C5"
-                fillOpacity="0.65"
+                d="M12 2C16.5 5 20 11 16 18C14 21 12 22 12 22C12 22 10 21 8 18C4 11 7.5 5 12 2Z"
+                fill={idx % 2 === 0 ? "#F6B4C4" : "#FDE0E6"}
+                fillOpacity="0.68"
               />
             </svg>
-          )}
+          </div>
+        )
+      )}
+
+      {/* Global Click Butterfly & Sparkle Bursts */}
+      {bursts.map((burst) => (
+        <div
+          key={burst.id}
+          className="fixed"
+          style={{ left: burst.x, top: burst.y }}
+        >
+          {BURST_VECTORS.map((vec, i) => (
+            <span
+              key={i}
+              className="absolute -translate-x-1/2 -translate-y-1/2 animate-thamie-burst"
+              style={
+                {
+                  "--tx": vec.tx,
+                  "--ty": vec.ty,
+                } as React.CSSProperties
+              }
+            >
+              {vec.kind === "butterfly" ? (
+                <svg width="16" height="14" viewBox="0 0 32 28" fill="none">
+                  <path
+                    d="M16 14C12 7 5 3 2 7C0 10 3 15 10 16C5 18 4 23 8 24C12 25 15 20 16 16Z"
+                    fill="#F4A3B4"
+                    fillOpacity="0.9"
+                  />
+                  <path
+                    d="M16 14C20 7 27 3 30 7C32 10 29 15 22 16C27 18 28 23 24 24C20 25 17 20 16 16Z"
+                    fill="#F4A3B4"
+                    fillOpacity="0.9"
+                  />
+                </svg>
+              ) : vec.kind === "petal" ? (
+                <span className="block w-2.5 h-2 rounded-full bg-[#F4A3B4]/85 rotate-45" />
+              ) : (
+                <span
+                  className="block w-2 h-2 rounded-full"
+                  style={{
+                    backgroundColor: isEvening ? "#FFE694" : "#E5A93C",
+                    boxShadow: "0 0 6px rgba(229, 169, 60, 0.7)",
+                  }}
+                />
+              )}
+            </span>
+          ))}
         </div>
       ))}
     </div>
